@@ -277,21 +277,25 @@ function loci.send_move(dir_x, dir_y)
     loci._send_move_packet(dx, dy)
 end
 
-function loci.send_action(ability_id, dir_x, dir_y)
+function loci.send_action(ability_id, dir_x, dir_y, preserve_magnitude)
     local aid = tonumber(ability_id) or 0
     local dx = tonumber(dir_x) or 0
     local dy = tonumber(dir_y) or 0
     local len = math.sqrt(dx * dx + dy * dy)
 
-    if len > 0 then
-        dx = dx / len
-        dy = dy / len
-    else
+    if dx ~= dx or dy ~= dy or len ~= len or len == math.huge or len <= 0 then
         dx = 0
         dy = 0
+    elseif (not preserve_magnitude) or len > 1.0 then
+        dx = dx / len
+        dy = dy / len
     end
 
     loci._send_intent({ action = { ability_id = aid, target_direction = { x_bits = entity_mod.float_to_bits(dx), y_bits = entity_mod.float_to_bits(dy) } } })
+end
+
+function loci.send_action_scaled(ability_id, dir_x, dir_y)
+    loci.send_action(ability_id, dir_x, dir_y, true)
 end
 
 function loci.send_action_at_position(ability_id, aim_x, aim_y)
