@@ -1705,4 +1705,179 @@ loci.my_entity_id = nil
 loci._snapshot_buffer = {}
 loci._mock_time = nil
 
+-- ============================================================================
+-- 11. Scaled Action Direction & Magnitude Preservation (Card #126 / 3ODCPcLm)
+-- ============================================================================
+print("Testing Scaled Action Direction & Magnitude Preservation...")
+
+local orig_send_intent_11 = loci._send_intent
+local orig_action_cast_11 = loci.on_action_cast
+local orig_match_state_11 = loci.on_match_state_changed
+local last_intent_11 = nil
+
+loci._send_intent = function(intent)
+    last_intent_11 = intent
+end
+loci.on_match_state_changed = function() end
+
+-- 11.1 Backward compatibility: loci.send_action normalizes by default
+loci.send_action(1, 0.5, 0)
+assert(last_intent_11 and last_intent_11.action, "send_action must emit action intent")
+assert(last_intent_11.action.target_direction.x_bits == 65536, "default send_action must normalize partial (0.5, 0) to 1.0")
+assert(last_intent_11.action.target_direction.y_bits == 0, "default send_action y_bits must be 0")
+
+loci.send_action(1, 3, 4)
+local norm_dx = entity_mod.bits_to_float(last_intent_11.action.target_direction.x_bits)
+local norm_dy = entity_mod.bits_to_float(last_intent_11.action.target_direction.y_bits)
+local norm_len = math.sqrt(norm_dx * norm_dx + norm_dy * norm_dy)
+assert(math.abs(norm_dx - 0.6) < 0.001 and math.abs(norm_dy - 0.8) < 0.001, "default send_action(3, 4) must normalize to (0.6, 0.8)")
+assert(math.abs(norm_len - 1.0) < 0.001, "default send_action length must be 1.0")
+
+loci.send_action(1, 0, 0)
+assert(last_intent_11.action.target_direction.x_bits == 0 and last_intent_11.action.target_direction.y_bits == 0,
+    "default send_action(0, 0) must emit (0, 0)")
+
+loci.send_action(1, nil, nil)
+assert(last_intent_11.action.target_direction.x_bits == 0 and last_intent_11.action.target_direction.y_bits == 0,
+    "default send_action(nil, nil) must emit (0, 0)")
+
+-- 11.2 send_action_scaled preserves partial magnitude (0 < len < 1.0)
+loci.send_action_scaled(2, 0.5, 0)
+assert(last_intent_11.action.ability_id == 2, "ability_id must be 2")
+assert(last_intent_11.action.target_direction.x_bits == 32768, "send_action_scaled(0.5, 0) must preserve x_bits=32768")
+assert(last_intent_11.action.target_direction.y_bits == 0, "send_action_scaled(0.5, 0) y_bits must be 0")
+
+loci.send_action_scaled(3, 0.3, -0.4)
+local scaled_dx = entity_mod.bits_to_float(last_intent_11.action.target_direction.x_bits)
+local scaled_dy = entity_mod.bits_to_float(last_intent_11.action.target_direction.y_bits)
+local scaled_len = math.sqrt(scaled_dx * scaled_dx + scaled_dy * scaled_dy)
+assert(math.abs(scaled_dx - 0.3) < 0.001 and math.abs(scaled_dy - (-0.4)) < 0.001,
+    "send_action_scaled(0.3, -0.4) must preserve diagonal components")
+assert(math.abs(scaled_len - 0.5) < 0.001, "send_action_scaled(0.3, -0.4) must preserve magnitude 0.5")
+
+loci.send_action_scaled("7", "0.25", "-0.5")
+assert(last_intent_11.action.ability_id == 7, "send_action_scaled must coerce string ability_id")
+assert(last_intent_11.action.target_direction.x_bits == 16384, "send_action_scaled('0.25', '-0.5') x_bits must be 16384")
+assert(last_intent_11.action.target_direction.y_bits == -32768, "send_action_scaled('0.25', '-0.5') y_bits must be -32768")
+
+-- 11.3 send_action_scaled preserves unit vector (len == 1.0)
+loci.send_action_scaled(4, 1, 0)
+assert(last_intent_11.action.target_direction.x_bits == 65536 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action_scaled(1, 0) must emit (1.0, 0)")
+
+loci.send_action_scaled(4, 0.6, 0.8)
+local unit_dx = entity_mod.bits_to_float(last_intent_11.action.target_direction.x_bits)
+local unit_dy = entity_mod.bits_to_float(last_intent_11.action.target_direction.y_bits)
+assert(math.abs(unit_dx - 0.6) < 0.001 and math.abs(unit_dy - 0.8) < 0.001,
+    "send_action_scaled(0.6, 0.8) must preserve unit vector")
+
+-- 11.4 send_action_scaled clamps vectors with len > 1.0 to unit length
+loci.send_action_scaled(5, 3, 4)
+local clamp_dx = entity_mod.bits_to_float(last_intent_11.action.target_direction.x_bits)
+local clamp_dy = entity_mod.bits_to_float(last_intent_11.action.target_direction.y_bits)
+local clamp_len = math.sqrt(clamp_dx * clamp_dx + clamp_dy * clamp_dy)
+assert(math.abs(clamp_dx - 0.6) < 0.001 and math.abs(clamp_dy - 0.8) < 0.001,
+    "send_action_scaled(3, 4) must clamp to (0.6, 0.8)")
+assert(math.abs(clamp_len - 1.0) < 0.001, "clamped magnitude must be 1.0")
+
+loci.send_action_scaled(5, -10, 0)
+assert(last_intent_11.action.target_direction.x_bits == -65536 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action_scaled(-10, 0) must clamp to (-1.0, 0)")
+
+-- 11.5 send_action_scaled handles zero, nil, NaN, and Inf safely
+loci.send_action_scaled(6, 0, 0)
+assert(last_intent_11.action.target_direction.x_bits == 0 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action_scaled(0, 0) must emit (0, 0)")
+
+loci.send_action_scaled(6, nil, nil)
+assert(last_intent_11.action.target_direction.x_bits == 0 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action_scaled(nil, nil) must emit (0, 0)")
+
+loci.send_action_scaled(6, 0 / 0, 1)
+assert(last_intent_11.action.target_direction.x_bits == 0 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action_scaled(NaN, 1) must safely emit (0, 0)")
+
+loci.send_action_scaled(6, math.huge, 0)
+assert(last_intent_11.action.target_direction.x_bits == 0 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action_scaled(Inf, 0) must safely emit (0, 0)")
+
+-- 11.6 Optional preserve_magnitude flag on loci.send_action
+loci.send_action(8, 0.25, 0, true)
+assert(last_intent_11.action.target_direction.x_bits == 16384 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action with preserve_magnitude=true must preserve (0.25, 0)")
+
+loci.send_action(8, 2, 0, true)
+assert(last_intent_11.action.target_direction.x_bits == 65536 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action with preserve_magnitude=true must clamp len > 1.0 to 1.0")
+
+loci.send_action(8, 0.25, 0, false)
+assert(last_intent_11.action.target_direction.x_bits == 65536 and last_intent_11.action.target_direction.y_bits == 0,
+    "send_action with preserve_magnitude=false must normalize (0.25, 0) to 1.0")
+
+-- 11.7 Protobuf binary roundtrip + on_action_cast scaled magnitude preservation
+if ok_pb and pb then
+    local loaded = schema_submod.load("lib/")
+    assert(loaded, "schema.load('lib/') must succeed for scaled action roundtrip")
+    loci._schema_loaded = true
+
+    loci.send_action_scaled(9, 0.3, -0.4)
+    local encoded_action_pkt = proto_submod.encode_game_packet(pb, 111, 7000.0, last_intent_11)
+    assert(encoded_action_pkt ~= nil and #encoded_action_pkt > 0, "GamePacket with scaled ActionIntent must encode")
+
+    local decoded_action_pkt = pb.decode("loci2d.GamePacket", encoded_action_pkt)
+    assert(decoded_action_pkt and decoded_action_pkt.intent and decoded_action_pkt.intent.action,
+        "Decoded GamePacket must contain ActionIntent")
+    assert(decoded_action_pkt.intent.action.ability_id == 9, "Decoded ability_id must be 9")
+
+    local dec_dx = entity_mod.bits_to_float(decoded_action_pkt.intent.action.target_direction.x_bits)
+    local dec_dy = entity_mod.bits_to_float(decoded_action_pkt.intent.action.target_direction.y_bits)
+    assert(math.abs(dec_dx - 0.3) < 0.001 and math.abs(dec_dy - (-0.4)) < 0.001,
+        "Protobuf ActionIntent roundtrip must preserve partial magnitude (0.3, -0.4)")
+
+    local cast_received = nil
+    loci.on_action_cast = function(ent, ability_id, dir_x, dir_y)
+        cast_received = { id = ent.id, ability_id = ability_id, dir_x = dir_x, dir_y = dir_y }
+    end
+
+    local encoded_broadcast = pb.encode("loci2d.ServerPacket", {
+        sequence_id = 112,
+        world_state = {
+            tick = 800,
+            timestamp = 26666,
+            entities = {
+                { id = 990, name = "Caster", entity_type = "PLAYER", position = { x_bits = 0, y_bits = 0 }, velocity = { x_bits = 0, y_bits = 0 } }
+            },
+            actions = {
+                {
+                    entity_id = 990,
+                    ability_id = 9,
+                    target_direction = {
+                        x_bits = entity_mod.float_to_bits(0.3),
+                        y_bits = entity_mod.float_to_bits(-0.4)
+                    }
+                }
+            }
+        }
+    })
+    loci.entities = {}
+    loci._entities_list_cache = nil
+    loci._mock_time = 7000.05
+    loci._dispatch_raw_packet(encoded_broadcast)
+    assert(cast_received ~= nil and cast_received.id == 990 and cast_received.ability_id == 9,
+        "on_action_cast must fire for ActionBroadcast")
+    assert(math.abs(cast_received.dir_x - 0.3) < 0.001 and math.abs(cast_received.dir_y - (-0.4)) < 0.001,
+        "on_action_cast must preserve scaled magnitude (0.3, -0.4)")
+else
+    print("[SKIPPED] Section 11.7 binary protobuf roundtrip (pb.so not loaded in pure-Lua fallback pass)")
+end
+
+-- Cleanup Section 11
+loci._send_intent = orig_send_intent_11
+loci.on_action_cast = orig_action_cast_11
+loci.on_match_state_changed = orig_match_state_11
+loci.entities = {}
+loci._entities_list_cache = nil
+loci._snapshot_buffer = {}
+loci._mock_time = nil
+
 print("All loci_client.lua SDK unit tests passed successfully!")

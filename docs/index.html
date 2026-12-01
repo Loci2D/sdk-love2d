@@ -274,6 +274,10 @@
                     <td>Envia intenção de cast de habilidade ou ataque na direção do vetor (dir_x, dir_y).</td>
                 </tr>
                 <tr>
+                    <td><code>loci.send_action_scaled(ability_id, dir_x, dir_y)</code></td>
+                    <td>Envia intenção de cast preservando a magnitude do vetor em (0, 1] (com clamp para &gt; 1.0), ideal para habilidades de área com alcance variável.</td>
+                </tr>
+                <tr>
                     <td><code>loci.send_action_at_position(ability_id, x, y)</code></td>
                     <td>Calcula automaticamente a direção da mira a partir da posição do jogador e dispara a habilidade.</td>
                 </tr>

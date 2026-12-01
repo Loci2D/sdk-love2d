@@ -122,6 +122,20 @@ end
 
 ---
 
+## API de Ações e Mira
+
+- `loci.send_action(ability_id, dir_x, dir_y, [preserve_magnitude])`: Envia uma intenção de conjuração de habilidade. Por padrão, `(dir_x, dir_y)` é normalizado para comprimento unitário (`1.0`). Passe `preserve_magnitude = true` para preservar magnitudes em `(0, 1]` fazendo clamp seguro quando `len > 1.0`.
+- `loci.send_action_scaled(ability_id, dir_x, dir_y)`: Atalho equivalente a `loci.send_action(ability_id, dir_x, dir_y, true)`. Preserva a magnitude da mira em `(0, 1]` (limitando `len > 1.0` para `1.0`) para habilidades de área com alcance variável (ex.: mira analógica/touch).
+- `loci.send_action_at_position(ability_id, target_world_x, target_world_y)`: Calcula a direção a partir da entidade local até `(target_world_x, target_world_y)` e chama `loci.send_action`.
+- `loci.send_action_direction(ability_id, dir_x, dir_y)`: Alias explícito de disparo direcional para `loci.send_action`.
+
+```lua
+-- Exemplo: conjurar habilidade de área a 60% do alcance máximo para a direita
+loci.send_action_scaled(2, 0.6, 0.0)
+```
+
+---
+
 ## Telemetria de Rede e Validação Localhost (`tc`/`netem`)
 
 O SDK inclui telemetria de alta precisão e **Zero-GC** para medição de RTT, Jitter (RFC 3550), Perda de Pacotes e Frequência de Snapshots (Hz).
