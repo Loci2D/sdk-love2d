@@ -24,7 +24,7 @@ local exporter_mod = require(prefix .. "telemetry.exporter")
 
 local loci = {
     -- Metadata
-    VERSION = "0.6.7",
+    VERSION = "0.6.8",
     COMPATIBLE_ENGINE_VERSION = "0.6.x",
     SCHEMA_VERSION = 1,
     entities = {},
@@ -277,21 +277,25 @@ function loci.send_move(dir_x, dir_y)
     loci._send_move_packet(dx, dy)
 end
 
-function loci.send_action(ability_id, dir_x, dir_y)
+function loci.send_action(ability_id, dir_x, dir_y, preserve_magnitude)
     local aid = tonumber(ability_id) or 0
     local dx = tonumber(dir_x) or 0
     local dy = tonumber(dir_y) or 0
     local len = math.sqrt(dx * dx + dy * dy)
 
-    if len > 0 then
-        dx = dx / len
-        dy = dy / len
-    else
+    if dx ~= dx or dy ~= dy or len ~= len or len == math.huge or len <= 0 then
         dx = 0
         dy = 0
+    elseif (not preserve_magnitude) or len > 1.0 then
+        dx = dx / len
+        dy = dy / len
     end
 
     loci._send_intent({ action = { ability_id = aid, target_direction = { x_bits = entity_mod.float_to_bits(dx), y_bits = entity_mod.float_to_bits(dy) } } })
+end
+
+function loci.send_action_scaled(ability_id, dir_x, dir_y)
+    loci.send_action(ability_id, dir_x, dir_y, true)
 end
 
 function loci.send_action_at_position(ability_id, aim_x, aim_y)
@@ -546,7 +550,10 @@ function loci._handle_world_state(state)
                 if ent.server_y ~= nil then ent.y = ent.server_y end
             end
             if loci.on_entity_despawned then
-                loci.on_entity_despawned(id, ent)
+                local ok, err = pcall(loci.on_entity_despawned, id, ent)
+                if not ok then
+                    print("[Warning] on_entity_despawned callback error for entity " .. tostring(id) .. ": " .. tostring(err))
+                end
             end
             loci.entities[id] = nil
             loci._entities_list_cache = nil

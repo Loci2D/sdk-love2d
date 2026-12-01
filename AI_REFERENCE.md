@@ -54,7 +54,8 @@ Static obstacles (`wall`, destructible `crate`, `trigger` zone) also use an auto
 
 ### 4. Sending Intents (Client -> Server)
 - `loci.send_move(dir_x, dir_y)`: Sends a movement intent. The vector does not need to be normalized.
-- `loci.send_action(ability_id, dir_x, dir_y)`: Casts an ability aiming in a direction vector.
+- `loci.send_action(ability_id, dir_x, dir_y, [preserve_magnitude])`: Casts an ability aiming in a direction vector. By default (`preserve_magnitude` omitted or `false`), `(dir_x, dir_y)` is normalized to unit length (`1.0`). When `preserve_magnitude` is `true`, magnitudes in `(0, 1]` are preserved and vectors with `len > 1.0` are safely clamped to `1.0`.
+- `loci.send_action_scaled(ability_id, dir_x, dir_y)`: Convenience wrapper for `loci.send_action(ability_id, dir_x, dir_y, true)`. Preserves aim magnitude in `(0, 1]` (clamping `len > 1.0` to `1.0`) for variable-distance / ground-targeted abilities.
 - `loci.send_action_at_position(ability_id, target_world_x, target_world_y)`: Casts an ability towards a World Space coordinate (automatically calculates direction vector from local player entity).
 - `loci.send_action_direction(ability_id, dir_x, dir_y)`: Explicit directional cast alias for `send_action`.
 
@@ -66,7 +67,7 @@ The developer must assign functions to these callbacks to react to server events
 - `loci.on_obstacle_spawned = function(obstacle)`
 - `loci.on_obstacle_destroyed = function(obstacle_id, last_obstacle)`: Ideal for crate destruction VFX/SFX.
 - `loci.on_obstacle_property_changed = function(obstacle, key, old_val, new_val)`
-- `loci.on_action_cast = function(entity, ability_id, dir_x, dir_y)`: Fired when an entity successfully casts an ability. Trigger particle effects or sounds here.
+- `loci.on_action_cast = function(entity, ability_id, dir_x, dir_y)`: Fired when an entity successfully casts an ability; preserves any scaled magnitude sent by the caster. Trigger particle effects or sounds here.
 - `loci.on_match_state_changed = function(state, winner)`: `state` is "running", "paused", or "ended".
 - `loci.on_intent_rejected = function(reason)`: Fired if the server denies a client action.
 - `loci.on_connection_lost = function(reason)`: Fired when heartbeat timeout detects connection loss.

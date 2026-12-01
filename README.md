@@ -122,6 +122,20 @@ end
 
 ---
 
+## Action & Aiming API
+
+- `loci.send_action(ability_id, dir_x, dir_y, [preserve_magnitude])`: Sends an ability cast intent. By default, `(dir_x, dir_y)` is normalized to unit length (`1.0`). Pass `preserve_magnitude = true` to keep magnitudes in `(0, 1]` while safely clamping vectors with `len > 1.0`.
+- `loci.send_action_scaled(ability_id, dir_x, dir_y)`: Convenience helper equivalent to `loci.send_action(ability_id, dir_x, dir_y, true)`. Preserves aim magnitude in `(0, 1]` (clamping `len > 1.0` to `1.0`) for variable-distance ground-targeted abilities (e.g., analog touch aim).
+- `loci.send_action_at_position(ability_id, target_world_x, target_world_y)`: Calculates the direction from the local player entity to `(target_world_x, target_world_y)` and calls `loci.send_action`.
+- `loci.send_action_direction(ability_id, dir_x, dir_y)`: Explicit directional alias for `loci.send_action`.
+
+```lua
+-- Example: cast a ground-targeted ability at 60% of max range to the right
+loci.send_action_scaled(2, 0.6, 0.0)
+```
+
+---
+
 ## Network Telemetry & Localhost Validation (`tc`/`netem`)
 
 The SDK provides high-precision, **Zero-GC** network telemetry to measure RTT, RFC 3550 Jitter, Packet Loss %, and Snapshot Arrival Frequency (Hz).
