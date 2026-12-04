@@ -1259,7 +1259,42 @@ obs_tester.y = 9.0 -- overlapping pillar at (0, 12) radius 2 + player radius 2 =
 pred_submod.resolve_obstacle_collisions(obs_tester, loci.get_obstacles(), 2.0)
 assert(math.abs(obs_tester.y - 8.0) < 0.001, "Circle pillar pushback should place entity at y=8.0, got " .. tostring(obs_tester.y))
 
--- 8.4 Full Protobuf binary roundtrip (schema.lua + pb) when lua-protobuf is loaded
+-- 8.4 Per-entity collider radius and legacy fallback
+do
+    local wall = loci.get_obstacle(10)
+    local prediction_ctx = { obstacles = { wall }, netcode = loci.netcode }
+    loci._handle_world_state({ entities = {
+        { id = 900, name = "ObsTester", radius_bits = 3.25 * 65536, properties = { { key = "radius", value = "2" } } },
+        { id = 901, name = "SmallCollider", radius_bits = 1.5 * 65536 }
+    } })
+    local small_collider = loci.entities[901]
+    assert(obs_tester.radius == 3.25 and obs_tester:get_radius() == 3.25, "snapshot radius must override the legacy property")
+    assert(obs_tester:get("radius") == 2, "legacy property must still be available through Entity:get")
+    assert(small_collider.radius == 1.5 and small_collider:get_radius() == 1.5, "new entities must expose the decoded radius")
+
+    obs_tester.x, obs_tester.y = 9, 0
+    small_collider.x, small_collider.y = 9, 0
+    pred_submod.predict_local_player(obs_tester, prediction_ctx, 0, 30, false)
+    pred_submod.predict_local_player(small_collider, prediction_ctx, 0, 30, false)
+    assert(obs_tester.x == 6.75 and small_collider.x == 8.5, "prediction must stop each collider at its own wall edge")
+
+    loci._handle_world_state({ entities = {
+        { id = 900, name = "ObsTester", radius_bits = 0, properties = { { key = "radius", value = "2.5" } } },
+        { id = 901, name = "SmallCollider", radius_bits = 2.75 * 65536 },
+        { id = 902, name = "LegacyCollider" }
+    } })
+    assert(obs_tester.radius == 2.5 and obs_tester:get_radius() == 2.5, "zero radius_bits must restore legacy property fallback")
+    assert(small_collider.radius == 2.75, "a later snapshot must update the radius on an existing entity")
+    loci.netcode.default_entity_radius = 1.75
+    local legacy_collider = loci.entities[902]
+    assert(legacy_collider.radius == 1.75 and legacy_collider:get_radius() == 1.75, "missing radius must use the configured default")
+    legacy_collider.x, legacy_collider.y = 9, 0
+    pred_submod.predict_local_player(legacy_collider, prediction_ctx, 0, 30, false)
+    assert(legacy_collider.x == 8.25, "prediction must use the configured default for legacy snapshots")
+    loci.netcode.default_entity_radius = 2.0
+end
+
+-- 8.5 Full Protobuf binary roundtrip (schema.lua + pb) when lua-protobuf is loaded
 local orig_match_cb = loci.on_match_state_changed
 local orig_match_state = loci.match_state
 local orig_match_winner = loci.match_winner
@@ -1281,6 +1316,7 @@ if ok_pb and pb then
                 {
                     id = 900,
                     name = "ObsTester",
+                    radius_bits = 2.5 * 65536,
                     position = { x_bits = 0, y_bits = 0 },
                     velocity = { x_bits = 0, y_bits = 0 }
                 }
@@ -1314,6 +1350,7 @@ if ok_pb and pb then
     loci._mock_time = 2002.000
     loci._dispatch_raw_packet(raw_pkt)
 
+    assert(loci.get_my_entity():get_radius() == 2.5, "Protobuf entity collider radius roundtrip mismatch")
     local pb_crate = loci.get_obstacle(55)
     local pb_portal = loci.get_obstacle(56)
     assert(pb_crate ~= nil and pb_crate.x == 15 and pb_crate.y == -3 and pb_crate.width == 4 and pb_crate.is_solid == true and pb_crate.hp == 3, "Protobuf crate roundtrip mismatch")

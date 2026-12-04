@@ -50,6 +50,7 @@ local Entity = {}
 Entity.__index = function(t, k)
     local method = Entity[k]
     if method ~= nil then return method end
+    if k == "radius" then return entity_module.get_radius(t) end
     local props = rawget(t, "properties")
     if props ~= nil then
         return props[k]
@@ -94,6 +95,13 @@ function Entity:get(prop_name, default_value)
     return default_value
 end
 
+function entity_module.get_radius(entity, default_radius)
+    local radius = rawget(entity, "radius") or (entity.get and tonumber(entity:get("radius")))
+    local netcode = loci_ctx and loci_ctx.netcode
+    return radius or default_radius or (netcode and netcode.default_entity_radius) or 2.0
+end
+
+Entity.get_radius = entity_module.get_radius
 entity_module.Entity = Entity
 
 function entity_module.new_entity(id, blueprint, entity_type)
