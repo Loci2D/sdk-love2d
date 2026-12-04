@@ -99,6 +99,7 @@ entity_module.Entity = Entity
 function entity_module.new_entity(id, blueprint, entity_type)
     local ent = {
         id = id,
+        name = blueprint,
         blueprint = blueprint,
         entity_type = entity_module.normalize_entity_type(entity_type) or (entity_type == nil and "prop" or "unknown"),
         x = 0,
