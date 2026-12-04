@@ -941,10 +941,12 @@ assert(loci.my_entity_id == nil, "watchdog clears my_entity_id on timeout")
 assert(loci._active_move_cleared_by_timeout == true, "_active_move_cleared_by_timeout must be true")
 
 local entity_available_in_callback = false
+local entity_name_in_callback = nil
 local orig_reconnected_cb = loci.on_reconnected
 loci.on_reconnected = function(id)
     local me = loci.get_my_entity()
     entity_available_in_callback = (me ~= nil and me.id == id and me.x == 250)
+    entity_name_in_callback = me and me.name
 end
 loci._handle_world_state({
     tick = 200,
@@ -960,6 +962,7 @@ loci._handle_world_state({
     }
 })
 assert(entity_available_in_callback == true, "get_my_entity() must return populated entity inside on_reconnected")
+assert(entity_name_in_callback == "Player_S7", "on_reconnected must see the authoritative entity name")
 assert(math.abs(s7_ent.vx - 3.0) < 0.001, "timeout-cleared velocity must mirror server_vx (3.0) until send_move resyncs")
 loci._mock_time = 1008.216
 loci.update(0.016)
@@ -1879,5 +1882,33 @@ loci.entities = {}
 loci._entities_list_cache = nil
 loci._snapshot_buffer = {}
 loci._mock_time = nil
+
+-- Entity names follow WorldState snapshots for an existing ID.
+do
+    local spawn_name
+    local original_on_entity_spawned = loci.on_entity_spawned
+    loci.on_entity_spawned = function(ent)
+        spawn_name = ent.name
+    end
+
+    loci._handle_world_state({ entities = { { id = 1001, name = "Sentinel", entity_type = "NPC" } } })
+    local ent = loci.entities[1001]
+    assert(spawn_name == "Sentinel", "on_entity_spawned must see the authoritative entity name")
+    assert(ent.name == "Sentinel" and ent.blueprint == "Sentinel", "creation must set name and blueprint")
+
+    loci._handle_world_state({ entities = { { id = 1001, name = "Guardian", entity_type = "PROP" } } })
+    assert(loci.entities[1001] == ent and spawn_name == "Sentinel", "rename must update the same entity without respawning")
+    assert(ent.name == "Guardian" and ent.blueprint == "Guardian", "rename must synchronize name and blueprint")
+    assert(ent.entity_type == "prop", "entity type must still update in the same snapshot as a rename")
+    assert(#loci.get_entities_by_blueprint("Sentinel") == 0 and loci.get_entities_by_blueprint("Guardian")[1] == ent,
+        "blueprint lookup must use the new name")
+
+    loci._handle_world_state({ entities = { { id = 1001 } } })
+    assert(ent.name == "Guardian" and ent.blueprint == "Guardian", "omitted name must preserve the last known name")
+    loci._handle_world_state({ entities = { { id = 1001, name = "" } } })
+    assert(ent.name == "Guardian" and ent.blueprint == "Guardian", "empty name must preserve the last known name")
+
+    loci.on_entity_spawned = original_on_entity_spawned
+end
 
 print("All loci_client.lua SDK unit tests passed successfully!")

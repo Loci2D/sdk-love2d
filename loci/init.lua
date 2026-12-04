@@ -465,9 +465,10 @@ function loci._handle_world_state(state)
     if state.entities then
         for _, raw_ent in ipairs(state.entities) do
             local entity_id = raw_ent.id
+            local name = raw_ent.name
 
             -- Detect my_entity
-            if loci.my_entity_id == nil and raw_ent.name == loci._player_name then
+            if loci.my_entity_id == nil and name == loci._player_name then
                 loci.my_entity_id = raw_ent.id
                 if loci._is_reconnecting then
                     loci._is_reconnecting = false
@@ -479,9 +480,15 @@ function loci._handle_world_state(state)
             local is_new = false
             if not ent then
                 is_new = true
-                ent = entity_mod.new_entity(entity_id, raw_ent.name, raw_ent.entity_type)
-            elseif raw_ent.entity_type ~= nil then
-                ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type) or "unknown"
+                ent = entity_mod.new_entity(entity_id, name, raw_ent.entity_type)
+            else
+                if name and name ~= "" and (rawget(ent, "name") ~= name or rawget(ent, "blueprint") ~= name) then
+                    ent.name = name
+                    ent.blueprint = name
+                end
+                if raw_ent.entity_type ~= nil then
+                    ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type) or "unknown"
+                end
             end
 
             -- Update Transform
