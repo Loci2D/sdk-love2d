@@ -168,4 +168,18 @@ To validate telemetry metrics against synthetic perturbations on `127.0.0.1`:
   sudo tc qdisc del dev lo root
   ```
 
+### Built-in Synthetic Network Simulator
+
+You can also simulate unstable Wi-Fi or packet-loss blackouts directly inside the SDK (cross-platform, no `tc` required):
+
+```lua
+-- Simulate 60ms +/- 25ms jitter (with out-of-order UDP delivery) and 5% packet loss
+loci.netcode.simulate_latency = 0.060
+loci.netcode.simulate_jitter = 0.025
+loci.netcode.simulate_packet_loss = 0.05
+
+-- Simulate 100% downlink/uplink blackout to test connection_timeout & on_connection_lost
+loci.netcode.simulate_packet_loss = 1.0
+```
+
 For the complete interactive guide, open `docs/index.html` in your browser.

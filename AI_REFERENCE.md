@@ -92,6 +92,8 @@ Zero-GC telemetry monitoring for RTT, RFC 3550 Jitter, Packet Loss %, and Tick F
 - `loci.export_network_stats_csv([filepath])`: Exports telemetry to CSV (`logs/network_stats_<timestamp>.csv`).
 - `loci.keypressed(key)`: Handles `F3` (toggle overlay) and `F4` (export CSV).
 - `loci.quit()`: Flushes and exports telemetry on game exit.
+- **Built-in Synthetic Network Simulator (`loci.netcode`)**:
+  - `loci.netcode.simulate_packet_loss` (`0.0` to `1.0`), `loci.netcode.simulate_latency` (seconds), and `loci.netcode.simulate_jitter` (`+/-` seconds) apply symmetrically to outbound and inbound UDP traffic, supporting out-of-order `deliver_at` delivery and accurate `connection_timeout` watchdog triggering under simulated packet loss.
 
 ### 7. Server-side scripting tips
 - **Dash ability:** To implement a dash ability that passes through enemies but stops at walls, the server script should use `Loci.Physics.raycast` to find walls and `Loci.Commands.set_collision_filter` to temporarily ignore entities. Always remember to restore the original collision filter!

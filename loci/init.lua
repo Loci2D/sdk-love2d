@@ -58,6 +58,7 @@ local loci = {
         -- Diagnostic & synthetic testing
         simulate_packet_loss = 0.0,       -- 0.0 to 1.0 (e.g. 0.15 = 15% random drop)
         simulate_latency = 0.0,           -- Simulated delay in seconds (e.g. 0.050 = 50ms)
+        simulate_jitter = 0.0,            -- Simulated +/- jitter range in seconds (e.g. 0.020 = +/-20ms)
     },
 
     -- Network Telemetry (PR #2)

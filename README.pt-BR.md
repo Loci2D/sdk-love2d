@@ -168,4 +168,18 @@ Para validar as métricas em `127.0.0.1`, injete perturbações sintéticas no k
   sudo tc qdisc del dev lo root
   ```
 
+### Simulador Sintético de Rede Integrado
+
+Você também pode simular Wi-Fi instável ou quedas de conexão diretamente pelo SDK (multiplataforma, sem precisar de `tc`):
+
+```lua
+-- Simular 60ms +/- 25ms de jitter (com entrega UDP fora de ordem) e 5% de perda
+loci.netcode.simulate_latency = 0.060
+loci.netcode.simulate_jitter = 0.025
+loci.netcode.simulate_packet_loss = 0.05
+
+-- Simular blecaute de 100% para testar connection_timeout e on_connection_lost
+loci.netcode.simulate_packet_loss = 1.0
+```
+
 Consulte a documentação completa em `docs/index.html` abrindo no seu navegador.
