@@ -35,6 +35,7 @@
 Entities are NOT simple tables. They have a metatable that automatically casts properties.
 - **Transform**: `entity.x`, `entity.y`, `entity.vx`, `entity.vy` (all floats).
 - **Metadata**: `entity.id`, `entity.blueprint` (string), `entity.entity_type` (`"player"`, `"npc"`, `"prop"`, or `"projectile"`).
+- **Collider radius**: `entity.radius` and `entity:get_radius()` return the radius in world units. Both prefer a positive radius from the snapshot, then the numeric `radius` property, then `loci.netcode.default_entity_radius`.
 - **Dynamic Properties**: Accessed directly via `entity.prop_name` (e.g., `entity.hp`, `entity.team`). Values are automatically cast to `number` or `boolean`.
 - **Methods**: 
   - `entity:is_local_player()` -> bool

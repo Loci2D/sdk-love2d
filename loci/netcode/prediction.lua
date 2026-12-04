@@ -3,6 +3,10 @@
 -- Local avatar kinematic prediction, status-effect gating, and horizon cap.
 -- ============================================================================
 
+local modname = ... or "loci.netcode.prediction"
+local prefix = modname:match("^(.-)netcode%.prediction$") or "loci."
+local entity_mod = require(prefix .. "entity")
+
 local prediction_module = {}
 
 function prediction_module.update_immediate_velocity(entity, dx, dy, default_move_speed)
@@ -116,7 +120,7 @@ end
 
 function prediction_module.resolve_obstacle_collisions(entity, obstacles, entity_radius)
     if not entity or not obstacles then return end
-    local radius = entity_radius or (entity.get and tonumber(entity:get("radius"))) or 2.0
+    local radius = entity_radius or entity_mod.get_radius(entity)
     if radius <= 0 then return end
 
     if #obstacles > 0 then
@@ -176,7 +180,7 @@ function prediction_module.predict_local_player(entity, ctx, dt, tick_rate, pred
     if collide_obstacles and not incapacitated and not prediction_starved and ctx.obstacles and next(ctx.obstacles) ~= nil then
         local list = ctx.get_obstacles and ctx.get_obstacles() or ctx.obstacles
         local default_radius = (ctx.netcode and ctx.netcode.default_entity_radius) or 2.0
-        local radius = (entity.get and tonumber(entity:get("radius"))) or default_radius
+        local radius = entity_mod.get_radius(entity, default_radius)
         prediction_module.resolve_obstacle_collisions(entity, list, radius)
     end
 end

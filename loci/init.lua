@@ -484,6 +484,9 @@ function loci._handle_world_state(state)
                 ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type) or "unknown"
             end
 
+            local radius_bits = raw_ent.radius_bits or 0
+            ent.radius = radius_bits > 0 and entity_mod.bits_to_float(radius_bits) or nil
+
             -- Update Transform
             if raw_ent.position then
                 local nx = entity_mod.bits_to_float(raw_ent.position.x_bits)
