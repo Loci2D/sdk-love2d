@@ -781,6 +781,293 @@ local test_ent = entity_mod.new_entity(99, "Warrior")
 assert(test_ent.id == 99, "new entity id should match")
 assert(test_ent.blueprint == "Warrior", "new entity blueprint should match")
 
+-- 6.2b Fixed-Point Conversion Helpers (Issue #25)
+do
+    -- nil fallbacks & zero
+    assert(entity_mod.bits_to_float(nil) == 0.0, "bits_to_float(nil) must return 0.0")
+    assert(entity_mod.float_to_bits(nil) == 0, "float_to_bits(nil) must return 0")
+    assert(entity_mod.bits_to_float(0) == 0.0, "bits_to_float(0) must return 0.0")
+    assert(entity_mod.float_to_bits(0.0) == 0, "float_to_bits(0.0) must return 0")
+
+    -- Positive & negative integers
+    assert(entity_mod.bits_to_float(65536) == 1.0, "bits_to_float(65536) must be 1.0")
+    assert(entity_mod.float_to_bits(1.0) == 65536, "float_to_bits(1.0) must be 65536")
+    assert(entity_mod.bits_to_float(-65536) == -1.0, "bits_to_float(-65536) must be -1.0")
+    assert(entity_mod.float_to_bits(-1.0) == -65536, "float_to_bits(-1.0) must be -65536")
+    assert(entity_mod.bits_to_float(2752512) == 42.0, "bits_to_float(2752512) must be 42.0")
+    assert(entity_mod.float_to_bits(42.0) == 2752512, "float_to_bits(42.0) must be 2752512")
+    assert(entity_mod.bits_to_float(-6553600) == -100.0, "bits_to_float(-6553600) must be -100.0")
+    assert(entity_mod.float_to_bits(-100.0) == -6553600, "float_to_bits(-100.0) must be -6553600")
+
+    -- Exact dyadic I16F16 fractions
+    local exact_cases = {
+        { 0.5, 32768 },
+        { -0.5, -32768 },
+        { 0.25, 16384 },
+        { -0.75, -49152 },
+        { 12.375, 811008 },
+        { -3.125, -204800 },
+        { 1.0 / 65536.0, 1 },
+        { -1.0 / 65536.0, -1 },
+    }
+    for _, case in ipairs(exact_cases) do
+        local f_val, b_val = case[1], case[2]
+        assert(entity_mod.bits_to_float(b_val) == f_val,
+            "bits_to_float mismatch for bits " .. tostring(b_val))
+        assert(entity_mod.float_to_bits(f_val) == b_val,
+            "float_to_bits mismatch for float " .. tostring(f_val))
+    end
+
+    -- Non-dyadic fractions round-trip within 1 LSB (1/65536)
+    local step = 1.0 / 65536.0
+    for _, val in ipairs({ 0.1, -0.3 }) do
+        local rt = entity_mod.bits_to_float(entity_mod.float_to_bits(val))
+        assert(math.abs(rt - val) <= step,
+            "I16F16 round-trip error exceeded 1 LSB for " .. tostring(val))
+    end
+
+    -- Large signed 32-bit I16F16 coordinate bounds
+    assert(entity_mod.bits_to_float(2147418112) == 32767.0, "bits_to_float(2147418112) must be 32767.0")
+    assert(entity_mod.float_to_bits(32767.0) == 2147418112, "float_to_bits(32767.0) must be 2147418112")
+    assert(entity_mod.bits_to_float(-2147483648) == -32768.0, "bits_to_float(-2147483648) must be -32768.0")
+    assert(entity_mod.float_to_bits(-32768.0) == -2147483648, "float_to_bits(-32768.0) must be -2147483648")
+
+    local max_i16f16 = 32767 + 65535 / 65536.0
+    assert(math.abs(entity_mod.bits_to_float(2147483647) - max_i16f16) < 1e-9,
+        "bits_to_float(2147483647) must equal 32767 + 65535/65536")
+    assert(entity_mod.float_to_bits(max_i16f16) == 2147483647,
+        "float_to_bits(32767 + 65535/65536) must equal 2147483647")
+end
+
+-- 6.2c Entity Property Diffing (sync_properties & on_property_changed) (Issue #25)
+do
+    -- Direct sync_properties unit tests
+    local diff_ent = entity_mod.new_entity(620, "DiffUnit")
+    local direct_events = {}
+    local function record_direct(ent, key, old_val, new_val)
+        table.insert(direct_events, { ent = ent, key = key, old_val = old_val, new_val = new_val })
+    end
+
+    -- 1. Initial spawn (is_new == true): auto-casts values, must NOT fire callback
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "100" },
+        { key = "alive", value = "true" },
+        { key = "team", value = "red" },
+    }, true, record_direct)
+    assert(#direct_events == 0, "sync_properties must not fire callback when is_new == true")
+    assert(diff_ent.hp == 100 and type(diff_ent.hp) == "number", "hp must be auto-casted to number")
+    assert(diff_ent.alive == true and type(diff_ent.alive) == "boolean", "alive must be auto-casted to boolean")
+    assert(diff_ent.team == "red" and type(diff_ent.team) == "string", "team must remain string")
+
+    -- 2. Unchanged tick (is_new == false): must NOT fire duplicate callbacks
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "100" },
+        { key = "alive", value = "true" },
+        { key = "team", value = "red" },
+    }, false, record_direct)
+    assert(#direct_events == 0, "sync_properties must not fire callback when values are unchanged")
+
+    -- 3. Transitions across number, boolean, string, and added key
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "75.5" },
+        { key = "alive", value = "false" },
+        { key = "team", value = "blue" },
+        { key = "shield", value = "25" },
+        { key = "status", value = "idle" },
+    }, false, record_direct)
+    assert(#direct_events == 5, "expected 5 property change events on transition tick, got " .. #direct_events)
+    local by_key = {}
+    for _, ev in ipairs(direct_events) do
+        assert(ev.ent == diff_ent, "callback entity reference must match")
+        by_key[ev.key] = ev
+    end
+    assert(by_key.hp.old_val == 100 and by_key.hp.new_val == 75.5, "hp transition 100 -> 75.5")
+    assert(by_key.alive.old_val == true and by_key.alive.new_val == false, "alive transition true -> false")
+    assert(by_key.team.old_val == "red" and by_key.team.new_val == "blue", "team transition red -> blue")
+    assert(by_key.shield.old_val == nil and by_key.shield.new_val == 25, "shield addition nil -> 25")
+    assert(by_key.status.old_val == nil and by_key.status.new_val == "idle", "status addition nil -> idle")
+
+    -- 4. Cross-type transition (string -> number) and removed key (team omitted)
+    direct_events = {}
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "75.5" },
+        { key = "alive", value = "false" },
+        { key = "shield", value = "25" },
+        { key = "status", value = "0" },
+    }, false, record_direct)
+    assert(#direct_events == 2, "expected 2 events (status cross-type + team removal), got " .. #direct_events)
+    by_key = {}
+    for _, ev in ipairs(direct_events) do
+        by_key[ev.key] = ev
+    end
+    assert(by_key.status.old_val == "idle" and by_key.status.new_val == 0 and type(by_key.status.new_val) == "number",
+        "cross-type transition 'idle' -> 0")
+    assert(by_key.team.old_val == "blue" and by_key.team.new_val == nil, "removed key must report old_val -> nil")
+    assert(diff_ent.properties.team == nil, "removed key must be cleared from entity.properties")
+
+    -- Integration test via loci._handle_world_state and loci.on_property_changed
+    local saved = {
+        entities = loci.entities,
+        entities_cache = loci._entities_list_cache,
+        obstacles = loci.obstacles,
+        obstacles_cache = loci._obstacles_list_cache,
+        globals = loci.globals,
+        server_tick_rate = loci.server_tick_rate,
+        network_stats = loci.network_stats,
+        my_entity_id = loci.my_entity_id,
+        player_name = loci._player_name,
+        snapshot_buffer = loci._snapshot_buffer,
+        last_tick = loci._last_state_tick,
+        last_ts = loci._last_state_timestamp,
+        last_state_t = loci._last_state_received_time,
+        last_pkt_t = loci._last_packet_received_time,
+        mock_time = loci._mock_time,
+        on_prop = loci.on_property_changed,
+        on_spawn = loci.on_entity_spawned,
+        on_despawn = loci.on_entity_despawned,
+    }
+
+    loci.entities = {}
+    loci._entities_list_cache = nil
+    loci.obstacles = {}
+    loci._obstacles_list_cache = nil
+    loci.network_stats = nil
+    loci.my_entity_id = nil
+    loci._player_name = nil
+    loci._snapshot_buffer = {}
+    loci._last_state_tick = nil
+    loci._last_state_timestamp = nil
+    loci.on_entity_spawned = function() end
+    loci.on_entity_despawned = function() end
+
+    local ws_events = {}
+    local ws_event_count = 0
+    loci.on_property_changed = function(entity, key, old_val, new_val)
+        ws_event_count = ws_event_count + 1
+        ws_events[key] = { entity = entity, old_val = old_val, new_val = new_val }
+    end
+
+    -- Tick 1: initial spawn of entity 621
+    loci._mock_time = 620.0
+    loci._handle_world_state({
+        tick = 1,
+        timestamp = 33,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "100" },
+                    { key = "stunned", value = "false" },
+                    { key = "role", value = "tank" },
+                }
+            }
+        }
+    })
+    local ws_ent = loci.entities[621]
+    assert(ws_ent ~= nil, "entity 621 must be spawned")
+    assert(ws_event_count == 0, "on_property_changed must not fire on initial spawn")
+    assert(ws_ent.hp == 100 and ws_ent.stunned == false and ws_ent.role == "tank", "initial properties must be auto-casted")
+
+    -- Tick 2: same properties -> no callback firing
+    loci._mock_time = 620.033
+    loci._handle_world_state({
+        tick = 2,
+        timestamp = 66,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "100" },
+                    { key = "stunned", value = "false" },
+                    { key = "role", value = "tank" },
+                }
+            }
+        }
+    })
+    assert(ws_event_count == 0, "on_property_changed must not fire when properties are unchanged")
+
+    -- Tick 3: transitions + addition + removal
+    loci._mock_time = 620.066
+    loci._handle_world_state({
+        tick = 3,
+        timestamp = 99,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "80" },
+                    { key = "stunned", value = "true" },
+                    { key = "buff", value = "haste" },
+                }
+            }
+        }
+    })
+    assert(ws_event_count == 4, "expected 4 on_property_changed events on tick 3, got " .. ws_event_count)
+    assert(ws_events.hp and ws_events.hp.entity == ws_ent and ws_events.hp.old_val == 100 and ws_events.hp.new_val == 80,
+        "hp transition 100 -> 80 via _handle_world_state")
+    assert(ws_events.stunned and ws_events.stunned.entity == ws_ent and ws_events.stunned.old_val == false and ws_events.stunned.new_val == true,
+        "stunned transition false -> true via _handle_world_state")
+    assert(ws_events.buff and ws_events.buff.entity == ws_ent and ws_events.buff.old_val == nil and ws_events.buff.new_val == "haste",
+        "buff addition nil -> 'haste' via _handle_world_state")
+    assert(ws_events.role and ws_events.role.entity == ws_ent and ws_events.role.old_val == "tank" and ws_events.role.new_val == nil,
+        "role removal 'tank' -> nil via _handle_world_state")
+
+    -- Tick 4: unchanged again -> 0 additional firings
+    ws_event_count = 0
+    ws_events = {}
+    loci._mock_time = 620.100
+    loci._handle_world_state({
+        tick = 4,
+        timestamp = 132,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "80" },
+                    { key = "stunned", value = "true" },
+                    { key = "buff", value = "haste" },
+                }
+            }
+        }
+    })
+    assert(ws_event_count == 0, "on_property_changed must not fire on subsequent unchanged tick")
+
+    loci.entities = saved.entities
+    loci._entities_list_cache = saved.entities_cache
+    loci.obstacles = saved.obstacles
+    loci._obstacles_list_cache = saved.obstacles_cache
+    loci.globals = saved.globals
+    loci.server_tick_rate = saved.server_tick_rate
+    loci.network_stats = saved.network_stats
+    loci.my_entity_id = saved.my_entity_id
+    loci._player_name = saved.player_name
+    loci._snapshot_buffer = saved.snapshot_buffer
+    loci._last_state_tick = saved.last_tick
+    loci._last_state_timestamp = saved.last_ts
+    loci._last_state_received_time = saved.last_state_t
+    loci._last_packet_received_time = saved.last_pkt_t
+    loci._mock_time = saved.mock_time
+    loci.on_property_changed = saved.on_prop
+    loci.on_entity_spawned = saved.on_spawn
+    loci.on_entity_despawned = saved.on_despawn
+end
+
 -- 6.3 Netcode buffer submodule test
 local buffer_mod = require("loci.netcode.buffer")
 local test_buf = {}
