@@ -1970,6 +1970,9 @@ do
         is_reconnecting = loci._is_reconnecting,
         last_pkt_t = loci._last_packet_received_time,
         last_state_t = loci._last_state_received_time,
+        last_state_tick = loci._last_state_tick,
+        last_state_timestamp = loci._last_state_timestamp,
+        snapshot_buffer = loci._snapshot_buffer,
         delayed_in = loci._delayed_packet_queue,
         delayed_out = loci._delayed_outbound_queue,
         mock_time = loci._mock_time,
@@ -2068,7 +2071,11 @@ do
     loci._delayed_packet_queue = {}
     loci.netcode.simulate_latency = 0.050
     loci.netcode.simulate_jitter = 0.030
-    loci._last_packet_received_time = 8100.000
+    loci.netcode.connection_timeout = 4.0
+    local false_timeout = false
+    loci.on_connection_lost = function() false_timeout = true end
+    loci.my_entity_id = 819
+    loci._last_packet_received_time = 8096.550
     loci._mock_time = 8100.500
 
     with_mock_random({ 0.95, 0.05 }, function()
@@ -2077,7 +2084,7 @@ do
 
     assert(#dispatched_in == 0, "delayed inbound packets must not dispatch immediately")
     assert(#loci._delayed_packet_queue == 2, "expected 2 queued inbound packets")
-    assert(loci._last_packet_received_time == 8100.000,
+    assert(loci._last_packet_received_time == 8096.550,
         "watchdog timestamp must NOT refresh while inbound packets are still queued")
 
     loci._mock_time = 8100.600
@@ -2087,16 +2094,20 @@ do
         "inbound jitter must reorder ready packets by deliver_at")
     assert(loci._last_packet_received_time == 8100.600,
         "watchdog timestamp must update upon effective inbound delivery")
+    assert(not false_timeout and loci.my_entity_id == 819,
+        "ready queued packets must be delivered before declaring a heartbeat timeout")
 
     -- Immediate zero-delay inbound packet updates watchdog timestamp immediately
     inbound_queue = { "in_immediate" }
     dispatched_in = {}
     loci.netcode.simulate_latency = 0.0
     loci.netcode.simulate_jitter = 0.0
-    loci._mock_time = 8101.250
+    loci._mock_time = 8104.650
     loci.update(0.016)
     assert(#dispatched_in == 1 and dispatched_in[1] == "in_immediate", "zero-delay packet must dispatch immediately")
-    assert(loci._last_packet_received_time == 8101.250, "zero-delay packet must update watchdog timestamp immediately")
+    assert(loci._last_packet_received_time == 8104.650, "zero-delay packet must update watchdog timestamp immediately")
+    assert(not false_timeout and loci.my_entity_id == 819,
+        "an immediately delivered packet must also prevent a heartbeat timeout")
 
     -- 12.4 Watchdog starvation under simulate_packet_loss = 1.0 with active socket traffic
     local loss_dispatched = 0
@@ -2148,6 +2159,66 @@ do
         "100% simulate_packet_loss must trigger on_connection_lost('heartbeat timeout'), got: " .. tostring(lost_reason))
     assert(loci.my_entity_id == nil, "watchdog timeout must clear my_entity_id")
     assert(loci._is_reconnecting == true, "watchdog timeout must set _is_reconnecting = true")
+    assert(loci._last_state_tick == nil and loci._last_state_timestamp == nil,
+        "reconnecting after a timeout must allow a restarted server's tick sequence")
+
+    -- 12.5 Delayed WorldState packets traverse the real decoder and snapshot handler.
+    if ok_pb and pb then
+        local snapshot_fields = {
+            "entities", "_entities_list_cache", "obstacles", "_obstacles_list_cache",
+            "globals", "server_tick_rate", "network_stats", "on_entity_spawned",
+            "on_property_changed", "_schema_loaded",
+        }
+        local snapshot_saved = {}
+        for _, field in ipairs(snapshot_fields) do
+            snapshot_saved[field] = loci[field]
+        end
+        loci.entities = {}
+        loci.obstacles = {}
+        loci._entities_list_cache = nil
+        loci._obstacles_list_cache = nil
+        loci.network_stats = stats_submod.new({ capacity = 4 })
+        loci.on_entity_spawned = function() end
+        local property_changes = 0
+        loci.on_property_changed = function() property_changes = property_changes + 1 end
+        loci._schema_loaded = true
+        loci._dispatch_raw_packet = saved.dispatch_raw
+        loci.netcode.simulate_packet_loss = 0.0
+        loci.netcode.simulate_latency = 0.050
+        loci.netcode.simulate_jitter = 0.030
+
+        local function encode_snapshot(tick, hp)
+            return pb.encode("loci2d.ServerPacket", {
+                world_state = {
+                    tick = tick,
+                    timestamp = tick * 33,
+                    entities = { { id = 821, name = "JitterTester", properties = { { key = "hp", value = hp } } } },
+                },
+            })
+        end
+
+        local packets = { (encode_snapshot(10, "100")), (encode_snapshot(11, "80")) }
+        loci._udp = {
+            receive = function() return table.remove(packets, 1) end,
+        }
+        loci._mock_time = 8300.000
+        with_mock_random({ 0.95, 0.05 }, function() loci.update(0.016) end)
+        loci._mock_time = 8300.030
+        loci.update(0.030)
+        assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "the newer snapshot must apply first")
+        loci._mock_time = 8300.100
+        loci.update(0.070)
+        assert(loci._last_packet_received_time == 8300.100, "the stale packet must still count as received")
+        assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "a late snapshot must not roll back state")
+        assert(loci._last_state_received_time == 8300.030 and #loci._snapshot_buffer == 1,
+            "stale snapshots must not refresh prediction or enter the interpolation buffer")
+        assert(property_changes == 0 and loci.network_stats.out_of_order_count == 1,
+            "a stale snapshot must be visible in telemetry without firing property callbacks")
+
+        for _, field in ipairs(snapshot_fields) do
+            loci[field] = snapshot_saved[field]
+        end
+    end
 
     -- Restore state
     math.random = orig_random
@@ -2165,6 +2236,9 @@ do
     loci._is_reconnecting = saved.is_reconnecting
     loci._last_packet_received_time = saved.last_pkt_t
     loci._last_state_received_time = saved.last_state_t
+    loci._last_state_tick = saved.last_state_tick
+    loci._last_state_timestamp = saved.last_state_timestamp
+    loci._snapshot_buffer = saved.snapshot_buffer
     loci._delayed_packet_queue = saved.delayed_in
     loci._delayed_outbound_queue = saved.delayed_out
     loci._mock_time = saved.mock_time

@@ -79,14 +79,57 @@ local function send_join(ctx)
 end
 
 function transport_module.poll_network(ctx, now, on_dispatch_packet, is_incapacitated)
-    if not ctx._udp then return end
+    local udp = ctx._udp
+    if not udp then return end
 
-    -- 1. Connection Watchdog (ADR 0002)
+    -- Process queued delayed inbound packets (Synthetic Latency & Jitter Simulator)
+    if ctx._delayed_packet_queue and #ctx._delayed_packet_queue > 0 then
+        local ready_in, remaining = pop_ready_packets(ctx._delayed_packet_queue, now)
+        ctx._delayed_packet_queue = remaining
+        for _, item in ipairs(ready_in) do
+            if ctx._udp ~= udp then return end
+            ctx._last_packet_received_time = now
+            on_dispatch_packet(item.entry.data)
+        end
+    end
+
+    -- Receive non-blocking UDP datagrams
+    while ctx._udp == udp do
+        local data = udp:receive(65536)
+        if not data then
+            break
+        end
+
+        -- Synthetic Packet Loss Simulator
+        local loss_rate = (ctx.netcode and ctx.netcode.simulate_packet_loss) or 0.0
+        if loss_rate > 0 and (loss_rate >= 1.0 or math.random() < loss_rate) then
+            -- Intentionally dropped; do not refresh watchdog timestamp
+        else
+            local delay = compute_simulated_delay(ctx.netcode)
+            if delay > 0 then
+                if not ctx._delayed_packet_queue then
+                    ctx._delayed_packet_queue = {}
+                end
+                table.insert(ctx._delayed_packet_queue, {
+                    deliver_at = now + delay,
+                    data = data
+                })
+            else
+                ctx._last_packet_received_time = now
+                on_dispatch_packet(data)
+            end
+        end
+    end
+    if ctx._udp ~= udp then return end
+
+    -- Connection Watchdog (ADR 0002)
     local conn_timeout = (ctx.netcode and ctx.netcode.connection_timeout) or 4.0
     if ctx.my_entity_id ~= nil and ctx._last_packet_received_time ~= nil then
         if (now - ctx._last_packet_received_time) > conn_timeout then
             ctx.my_entity_id = nil
             ctx._snapshot_buffer = {}
+            ctx._last_state_tick = nil
+            ctx._last_state_timestamp = nil
             ctx._active_move_dx = 0
             ctx._active_move_dy = 0
             ctx._active_move_cleared_by_timeout = true
@@ -97,13 +140,14 @@ function transport_module.poll_network(ctx, now, on_dispatch_packet, is_incapaci
             if ctx.on_connection_lost then
                 pcall(ctx.on_connection_lost, "heartbeat timeout")
             end
+            if ctx._udp ~= udp then return end
             if ctx.netcode and ctx.netcode.auto_reconnect and ctx._player_name then
                 send_join(ctx)
             end
         end
     end
 
-    -- 2. Heartbeat / Join Intent cadence (ADR 0002: accelerated 400ms heartbeat)
+    -- Heartbeat / Join Intent cadence (ADR 0002: accelerated 400ms heartbeat)
     local heartbeat_interval = (ctx.netcode and ctx.netcode.heartbeat_interval) or 0.400
     if ctx.my_entity_id == nil and ctx._player_name then
         local retry_interval = ctx._is_reconnecting and 1.0 or 2.0
@@ -120,7 +164,7 @@ function transport_module.poll_network(ctx, now, on_dispatch_packet, is_incapaci
             end
         end
 
-        -- 2b. MoveIntent Uplink Reliability (ADR 0003: Keepalive, CC recovery & stop redundancy)
+        -- MoveIntent Uplink Reliability (ADR 0003: Keepalive, CC recovery & stop redundancy)
         local dx = ctx._active_move_dx or 0
         local dy = ctx._active_move_dy or 0
         if dx ~= 0 or dy ~= 0 then
@@ -161,51 +205,13 @@ function transport_module.poll_network(ctx, now, on_dispatch_packet, is_incapaci
         end
     end
 
-    -- 3a. Flush queued delayed outbound packets (Symmetric Latency & Jitter Simulator)
+    -- Flush queued delayed outbound packets (Symmetric Latency & Jitter Simulator)
     if ctx._delayed_outbound_queue and #ctx._delayed_outbound_queue > 0 then
         local ready_out, remaining_out = pop_ready_packets(ctx._delayed_outbound_queue, now)
         ctx._delayed_outbound_queue = remaining_out
         for _, item in ipairs(ready_out) do
             if ctx._udp and ctx._udp.send then
                 ctx._udp:send(item.entry.data)
-            end
-        end
-    end
-
-    -- 3b. Process queued delayed inbound packets (Synthetic Latency & Jitter Simulator)
-    if ctx._delayed_packet_queue and #ctx._delayed_packet_queue > 0 then
-        local ready_in, remaining = pop_ready_packets(ctx._delayed_packet_queue, now)
-        ctx._delayed_packet_queue = remaining
-        for _, item in ipairs(ready_in) do
-            ctx._last_packet_received_time = now
-            on_dispatch_packet(item.entry.data)
-        end
-    end
-
-    -- 4. Receive non-blocking UDP datagrams
-    while ctx._udp do
-        local data, err = ctx._udp:receive(65536)
-        if not data then
-            break
-        end
-
-        -- Synthetic Packet Loss Simulator
-        local loss_rate = (ctx.netcode and ctx.netcode.simulate_packet_loss) or 0.0
-        if loss_rate > 0 and (loss_rate >= 1.0 or math.random() < loss_rate) then
-            -- Intentionally dropped; do not refresh watchdog timestamp
-        else
-            local delay = compute_simulated_delay(ctx.netcode)
-            if delay > 0 then
-                if not ctx._delayed_packet_queue then
-                    ctx._delayed_packet_queue = {}
-                end
-                table.insert(ctx._delayed_packet_queue, {
-                    deliver_at = now + delay,
-                    data = data
-                })
-            else
-                ctx._last_packet_received_time = now
-                on_dispatch_packet(data)
             end
         end
     end
