@@ -58,6 +58,7 @@ local loci = {
         -- Diagnostic & synthetic testing
         simulate_packet_loss = 0.0,       -- 0.0 to 1.0 (e.g. 0.15 = 15% random drop)
         simulate_latency = 0.0,           -- Simulated delay in seconds (e.g. 0.050 = 50ms)
+        simulate_jitter = 0.0,            -- Simulated +/- jitter range in seconds (e.g. 0.020 = +/-20ms)
     },
 
     -- Network Telemetry (PR #2)
@@ -124,6 +125,8 @@ local function reset_session_state()
     loci._stop_redundancy_remaining = 0
     loci._was_incapacitated_with_move = false
     loci._active_move_cleared_by_timeout = false
+    loci._last_state_tick = nil
+    loci._last_state_timestamp = nil
     loci._last_state_received_time = nil
     loci._last_packet_received_time = nil
     loci._is_reconnecting = false
@@ -400,8 +403,23 @@ end
 
 function loci._handle_world_state(state)
     local now = state._receive_time or loci._mock_time or socket.gettime()
-    loci._last_state_received_time = now
     loci._last_packet_received_time = now
+
+    -- Feed NetworkStats telemetry (PR #2)
+    if loci.network_stats then
+        loci.network_stats:record_snapshot(state.tick, now)
+        local fps = 60.0
+        if love and love.timer and love.timer.getFPS then
+            fps = love.timer.getFPS()
+        end
+        loci.network_stats:record_telemetry_row(math.floor(now * 1000), state.tick, fps)
+    end
+
+    -- Count stale packets in telemetry without applying their world state.
+    if state.tick and state.tick > 0 and loci._last_state_tick and state.tick <= loci._last_state_tick then
+        return
+    end
+    loci._last_state_received_time = now
 
     -- Store globals with auto-type casting
     loci.globals = {}
@@ -432,16 +450,6 @@ function loci._handle_world_state(state)
             loci._last_state_timestamp = state.timestamp
         end
         loci._last_state_tick = state.tick
-    end
-
-    -- Feed NetworkStats telemetry (PR #2)
-    if loci.network_stats then
-        loci.network_stats:record_snapshot(state.tick, now)
-        local fps = 60.0
-        if love and love.timer and love.timer.getFPS then
-            fps = love.timer.getFPS()
-        end
-        loci.network_stats:record_telemetry_row(math.floor(now * 1000), state.tick, fps)
     end
 
     -- Match state synchronization

@@ -2235,4 +2235,300 @@ do
     loci.on_entity_spawned = original_on_entity_spawned
 end
 
+-- ============================================================================
+-- 12. Synthetic Jitter, Out-of-Order Delivery & Watchdog Loss Fix (Issue #24)
+-- ============================================================================
+do
+    local proto_submod_12 = require("loci.network.protocol")
+    local orig_random = math.random
+
+    local saved = {
+        sim_latency = loci.netcode.simulate_latency,
+        sim_jitter = loci.netcode.simulate_jitter,
+        sim_loss = loci.netcode.simulate_packet_loss,
+        conn_timeout = loci.netcode.connection_timeout,
+        auto_reconnect = loci.netcode.auto_reconnect,
+        udp = loci._udp,
+        send_intent = loci._send_intent,
+        dispatch_raw = loci._dispatch_raw_packet,
+        on_lost = loci.on_connection_lost,
+        my_entity_id = loci.my_entity_id,
+        player_name = loci._player_name,
+        is_reconnecting = loci._is_reconnecting,
+        last_pkt_t = loci._last_packet_received_time,
+        last_state_t = loci._last_state_received_time,
+        last_state_tick = loci._last_state_tick,
+        last_state_timestamp = loci._last_state_timestamp,
+        snapshot_buffer = loci._snapshot_buffer,
+        delayed_in = loci._delayed_packet_queue,
+        delayed_out = loci._delayed_outbound_queue,
+        mock_time = loci._mock_time,
+    }
+
+    local function with_mock_random(seq, fn)
+        local idx = 0
+        math.random = function(...)
+            idx = idx + 1
+            return seq[idx] or 0.5
+        end
+        local ok, err = pcall(fn)
+        math.random = orig_random
+        if not ok then error(err) end
+    end
+
+    -- 12.1 Default simulate_jitter is 0.0
+    assert(loci.netcode.simulate_jitter == 0.0, "simulate_jitter must default to 0.0")
+
+    -- 12.2 Outbound simulate_jitter: variable delays, same-tick reordering, FIFO stability & clamp
+    local sent_out = {}
+    loci._udp = {
+        send = function(self, data) table.insert(sent_out, data) end,
+        receive = function() return nil, "timeout" end,
+        close = function() end
+    }
+    loci._send_intent = function() end
+    loci._player_name = nil
+    loci.my_entity_id = nil
+    loci._is_reconnecting = false
+    loci._delayed_outbound_queue = {}
+    loci._delayed_packet_queue = {}
+    loci.netcode.simulate_packet_loss = 0.0
+    loci.netcode.simulate_latency = 0.050
+    loci.netcode.simulate_jitter = 0.030
+
+    with_mock_random({ 0.95, 0.50, 0.05 }, function()
+        proto_submod_12.deliver_encoded_packet(loci, "out_1", 8000.000)
+        proto_submod_12.deliver_encoded_packet(loci, "out_2", 8000.000)
+        proto_submod_12.deliver_encoded_packet(loci, "out_3", 8000.000)
+    end)
+
+    assert(#sent_out == 0, "all 3 jittered outbound packets must be queued")
+    assert(#loci._delayed_outbound_queue == 3, "expected 3 queued outbound packets")
+    assert(math.abs(loci._delayed_outbound_queue[1].deliver_at - 8000.077) < 1e-6, "out_1 deliver_at mismatch")
+    assert(math.abs(loci._delayed_outbound_queue[2].deliver_at - 8000.050) < 1e-6, "out_2 deliver_at mismatch")
+    assert(math.abs(loci._delayed_outbound_queue[3].deliver_at - 8000.023) < 1e-6, "out_3 deliver_at mismatch")
+
+    -- Flush all 3 in a single tick -> must deliver in ascending deliver_at order
+    loci._mock_time = 8000.100
+    loci.update(0.016)
+    assert(#sent_out == 3, "all 3 outbound packets must flush at 8000.100")
+    assert(sent_out[1] == "out_3" and sent_out[2] == "out_2" and sent_out[3] == "out_1",
+        "outbound jitter must reorder ready packets by deliver_at")
+    assert(#loci._delayed_outbound_queue == 0, "outbound queue must drain completely")
+
+    -- Equal deliver_at preserves FIFO insertion order
+    sent_out = {}
+    with_mock_random({ 0.50, 0.50 }, function()
+        proto_submod_12.deliver_encoded_packet(loci, "fifo_1", 8001.000)
+        proto_submod_12.deliver_encoded_packet(loci, "fifo_2", 8001.000)
+    end)
+    loci._mock_time = 8001.100
+    loci.update(0.016)
+    assert(sent_out[1] == "fifo_1" and sent_out[2] == "fifo_2", "equal deliver_at must preserve FIFO order")
+
+    -- Negative delay clamping when simulate_latency = 0.0 and simulate_jitter > 0
+    sent_out = {}
+    loci.netcode.simulate_latency = 0.0
+    loci.netcode.simulate_jitter = 0.020
+    with_mock_random({ 0.0, 1.0 }, function()
+        proto_submod_12.deliver_encoded_packet(loci, "clamp_immediate", 8002.000)
+        proto_submod_12.deliver_encoded_packet(loci, "clamp_delayed", 8002.000)
+    end)
+    assert(#sent_out == 1 and sent_out[1] == "clamp_immediate", "clamped <=0ms jitter packet must send immediately")
+    assert(#loci._delayed_outbound_queue == 1 and math.abs(loci._delayed_outbound_queue[1].deliver_at - 8002.020) < 1e-6,
+        "positive jitter packet must queue for +20ms")
+    loci._delayed_outbound_queue = {}
+
+    -- 12.3 Inbound simulate_jitter: reordering and delayed watchdog timestamp
+    local inbound_queue = { "in_1", "in_2" }
+    local dispatched_in = {}
+    loci._udp = {
+        send = function() end,
+        receive = function()
+            if #inbound_queue > 0 then
+                return table.remove(inbound_queue, 1)
+            end
+            return nil, "timeout"
+        end,
+        close = function() end
+    }
+    loci._dispatch_raw_packet = function(data)
+        table.insert(dispatched_in, data)
+    end
+    loci._delayed_packet_queue = {}
+    loci.netcode.simulate_latency = 0.050
+    loci.netcode.simulate_jitter = 0.030
+    loci.netcode.connection_timeout = 4.0
+    local false_timeout = false
+    loci.on_connection_lost = function() false_timeout = true end
+    loci.my_entity_id = 819
+    loci._last_packet_received_time = 8096.550
+    loci._mock_time = 8100.500
+
+    with_mock_random({ 0.95, 0.05 }, function()
+        loci.update(0.016)
+    end)
+
+    assert(#dispatched_in == 0, "delayed inbound packets must not dispatch immediately")
+    assert(#loci._delayed_packet_queue == 2, "expected 2 queued inbound packets")
+    assert(loci._last_packet_received_time == 8096.550,
+        "watchdog timestamp must NOT refresh while inbound packets are still queued")
+
+    loci._mock_time = 8100.600
+    loci.update(0.016)
+    assert(#dispatched_in == 2, "both inbound packets must dispatch once deliver_at passes")
+    assert(dispatched_in[1] == "in_2" and dispatched_in[2] == "in_1",
+        "inbound jitter must reorder ready packets by deliver_at")
+    assert(loci._last_packet_received_time == 8100.600,
+        "watchdog timestamp must update upon effective inbound delivery")
+    assert(not false_timeout and loci.my_entity_id == 819,
+        "ready queued packets must be delivered before declaring a heartbeat timeout")
+
+    -- Immediate zero-delay inbound packet updates watchdog timestamp immediately
+    inbound_queue = { "in_immediate" }
+    dispatched_in = {}
+    loci.netcode.simulate_latency = 0.0
+    loci.netcode.simulate_jitter = 0.0
+    loci._mock_time = 8104.650
+    loci.update(0.016)
+    assert(#dispatched_in == 1 and dispatched_in[1] == "in_immediate", "zero-delay packet must dispatch immediately")
+    assert(loci._last_packet_received_time == 8104.650, "zero-delay packet must update watchdog timestamp immediately")
+    assert(not false_timeout and loci.my_entity_id == 819,
+        "an immediately delivered packet must also prevent a heartbeat timeout")
+
+    -- 12.4 Watchdog starvation under simulate_packet_loss = 1.0 with active socket traffic
+    local loss_dispatched = 0
+    local lost_reason = nil
+    local poll_burst = 0
+    loci._udp = {
+        send = function() end,
+        receive = function()
+            if poll_burst == 0 then
+                poll_burst = 1
+                return "dropped_world_state_bytes"
+            end
+            poll_burst = 0
+            return nil, "timeout"
+        end,
+        close = function() end
+    }
+    loci._dispatch_raw_packet = function()
+        loss_dispatched = loss_dispatched + 1
+    end
+    loci.on_connection_lost = function(reason)
+        lost_reason = reason
+    end
+    loci.my_entity_id = 820
+    loci._player_name = "LossTester"
+    loci._is_reconnecting = false
+    loci.netcode.connection_timeout = 4.0
+    loci.netcode.auto_reconnect = false
+    loci.netcode.simulate_packet_loss = 1.0
+    loci.netcode.simulate_latency = 0.0
+    loci.netcode.simulate_jitter = 0.0
+    loci._delayed_packet_queue = {}
+    loci._delayed_outbound_queue = {}
+    loci._last_packet_received_time = 8200.000
+    loci._last_state_received_time = 8200.000
+
+    for _, t in ipairs({ 8201.0, 8202.0, 8203.0, 8203.9 }) do
+        loci._mock_time = t
+        loci.update(0.016)
+        assert(loss_dispatched == 0, "100% simulate_packet_loss must drop all inbound packets")
+        assert(loci._last_packet_received_time == 8200.000,
+            "dropped packets must NOT refresh _last_packet_received_time")
+        assert(lost_reason == nil, "connection must not time out before connection_timeout elapses")
+    end
+
+    loci._mock_time = 8204.1
+    loci.update(0.016)
+    assert(lost_reason == "heartbeat timeout",
+        "100% simulate_packet_loss must trigger on_connection_lost('heartbeat timeout'), got: " .. tostring(lost_reason))
+    assert(loci.my_entity_id == nil, "watchdog timeout must clear my_entity_id")
+    assert(loci._is_reconnecting == true, "watchdog timeout must set _is_reconnecting = true")
+    assert(loci._last_state_tick == nil and loci._last_state_timestamp == nil,
+        "reconnecting after a timeout must allow a restarted server's tick sequence")
+
+    -- 12.5 Delayed WorldState packets traverse the real decoder and snapshot handler.
+    if ok_pb and pb then
+        local snapshot_fields = {
+            "entities", "_entities_list_cache", "obstacles", "_obstacles_list_cache",
+            "globals", "server_tick_rate", "network_stats", "on_entity_spawned",
+            "on_property_changed", "_schema_loaded",
+        }
+        local snapshot_saved = {}
+        for _, field in ipairs(snapshot_fields) do
+            snapshot_saved[field] = loci[field]
+        end
+        loci.entities = {}
+        loci.obstacles = {}
+        loci._entities_list_cache = nil
+        loci._obstacles_list_cache = nil
+        loci.network_stats = stats_submod.new({ capacity = 4 })
+        loci.on_entity_spawned = function() end
+        local property_changes = 0
+        loci.on_property_changed = function() property_changes = property_changes + 1 end
+        loci._schema_loaded = true
+        loci._dispatch_raw_packet = saved.dispatch_raw
+        loci.netcode.simulate_packet_loss = 0.0
+        loci.netcode.simulate_latency = 0.050
+        loci.netcode.simulate_jitter = 0.030
+
+        local function encode_snapshot(tick, hp)
+            return pb.encode("loci2d.ServerPacket", {
+                world_state = {
+                    tick = tick,
+                    timestamp = tick * 33,
+                    entities = { { id = 821, name = "JitterTester", properties = { { key = "hp", value = hp } } } },
+                },
+            })
+        end
+
+        local packets = { (encode_snapshot(10, "100")), (encode_snapshot(11, "80")) }
+        loci._udp = {
+            receive = function() return table.remove(packets, 1) end,
+        }
+        loci._mock_time = 8300.000
+        with_mock_random({ 0.95, 0.05 }, function() loci.update(0.016) end)
+        loci._mock_time = 8300.030
+        loci.update(0.030)
+        assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "the newer snapshot must apply first")
+        loci._mock_time = 8300.100
+        loci.update(0.070)
+        assert(loci._last_packet_received_time == 8300.100, "the stale packet must still count as received")
+        assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "a late snapshot must not roll back state")
+        assert(loci._last_state_received_time == 8300.030 and #loci._snapshot_buffer == 1,
+            "stale snapshots must not refresh prediction or enter the interpolation buffer")
+        assert(property_changes == 0 and loci.network_stats.out_of_order_count == 1,
+            "a stale snapshot must be visible in telemetry without firing property callbacks")
+
+        for _, field in ipairs(snapshot_fields) do
+            loci[field] = snapshot_saved[field]
+        end
+    end
+
+    -- Restore state
+    math.random = orig_random
+    loci.netcode.simulate_latency = saved.sim_latency
+    loci.netcode.simulate_jitter = saved.sim_jitter
+    loci.netcode.simulate_packet_loss = saved.sim_loss
+    loci.netcode.connection_timeout = saved.conn_timeout
+    loci.netcode.auto_reconnect = saved.auto_reconnect
+    loci._udp = saved.udp
+    loci._send_intent = saved.send_intent
+    loci._dispatch_raw_packet = saved.dispatch_raw
+    loci.on_connection_lost = saved.on_lost
+    loci.my_entity_id = saved.my_entity_id
+    loci._player_name = saved.player_name
+    loci._is_reconnecting = saved.is_reconnecting
+    loci._last_packet_received_time = saved.last_pkt_t
+    loci._last_state_received_time = saved.last_state_t
+    loci._last_state_tick = saved.last_state_tick
+    loci._last_state_timestamp = saved.last_state_timestamp
+    loci._snapshot_buffer = saved.snapshot_buffer
+    loci._delayed_packet_queue = saved.delayed_in
+    loci._delayed_outbound_queue = saved.delayed_out
+    loci._mock_time = saved.mock_time
+end
+
 print("All loci_client.lua SDK unit tests passed successfully!")
