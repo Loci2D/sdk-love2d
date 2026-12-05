@@ -909,6 +909,13 @@ do
     local saved = {
         entities = loci.entities,
         entities_cache = loci._entities_list_cache,
+        obstacles = loci.obstacles,
+        obstacles_cache = loci._obstacles_list_cache,
+        globals = loci.globals,
+        server_tick_rate = loci.server_tick_rate,
+        network_stats = loci.network_stats,
+        my_entity_id = loci.my_entity_id,
+        player_name = loci._player_name,
         snapshot_buffer = loci._snapshot_buffer,
         last_tick = loci._last_state_tick,
         last_ts = loci._last_state_timestamp,
@@ -922,6 +929,11 @@ do
 
     loci.entities = {}
     loci._entities_list_cache = nil
+    loci.obstacles = {}
+    loci._obstacles_list_cache = nil
+    loci.network_stats = nil
+    loci.my_entity_id = nil
+    loci._player_name = nil
     loci._snapshot_buffer = {}
     loci._last_state_tick = nil
     loci._last_state_timestamp = nil
@@ -1038,6 +1050,13 @@ do
 
     loci.entities = saved.entities
     loci._entities_list_cache = saved.entities_cache
+    loci.obstacles = saved.obstacles
+    loci._obstacles_list_cache = saved.obstacles_cache
+    loci.globals = saved.globals
+    loci.server_tick_rate = saved.server_tick_rate
+    loci.network_stats = saved.network_stats
+    loci.my_entity_id = saved.my_entity_id
+    loci._player_name = saved.player_name
     loci._snapshot_buffer = saved.snapshot_buffer
     loci._last_state_tick = saved.last_tick
     loci._last_state_timestamp = saved.last_ts
