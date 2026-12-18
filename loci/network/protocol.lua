@@ -23,18 +23,37 @@ function protocol_module.decode_server_packet(pb, data)
     return pcall(pb.decode, "loci2d.ServerPacket", data)
 end
 
+local function compute_simulated_delay(netcode)
+    if not netcode then return 0.0 end
+    local sim_latency = netcode.simulate_latency or 0.0
+    local sim_jitter = netcode.simulate_jitter or 0.0
+    if sim_latency < 0 then sim_latency = 0.0 end
+    if sim_jitter < 0 then sim_jitter = 0.0 end
+    if sim_latency <= 0 and sim_jitter <= 0 then
+        return 0.0
+    end
+    local offset = 0.0
+    if sim_jitter > 0 then
+        offset = (math.random() * 2.0 - 1.0) * sim_jitter
+    end
+    local delay = sim_latency + offset
+    if delay < 0 then delay = 0.0 end
+    return delay
+end
+protocol_module.compute_simulated_delay = compute_simulated_delay
+
 function protocol_module.deliver_encoded_packet(ctx, data, now_sec)
     if not ctx._udp or not data then return end
 
     local loss_rate = (ctx.netcode and ctx.netcode.simulate_packet_loss) or 0.0
-    if loss_rate > 0 and math.random() < loss_rate then
+    if loss_rate > 0 and (loss_rate >= 1.0 or math.random() < loss_rate) then
         -- Intentionally dropped in synthetic uplink simulator
         return
     end
 
-    local sim_latency = (ctx.netcode and ctx.netcode.simulate_latency) or 0.0
-    if sim_latency > 0 then
-        local send_at = (now_sec or ctx._mock_time or socket.gettime()) + sim_latency
+    local delay = compute_simulated_delay(ctx.netcode)
+    if delay > 0 then
+        local send_at = (now_sec or ctx._mock_time or socket.gettime()) + delay
         if not ctx._delayed_outbound_queue then
             ctx._delayed_outbound_queue = {}
         end

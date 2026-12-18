@@ -110,7 +110,7 @@ loci._handle_response({ status = "rejected: Stunned" })
 assert(intent_rejected_called, "on_intent_rejected must be triggered")
 
 -- Test version metadata
-assert(loci.VERSION == "0.6.8", "loci.VERSION should be 0.6.8")
+assert(loci.VERSION == "0.6.9", "loci.VERSION should be 0.6.9")
 assert(loci.COMPATIBLE_ENGINE_VERSION == "0.6.x", "loci.COMPATIBLE_ENGINE_VERSION should be 0.6.x")
 
 -- Test netcode configuration defaults (ADR 0001)
@@ -766,7 +766,7 @@ loci._mock_time = nil
 -- 6.1 Direct require("loci") parity check
 local direct_loci = require("loci")
 assert(direct_loci == loci, "require('loci') must return the exact same instance as require('loci_client')")
-assert(direct_loci.VERSION == "0.6.8", "direct_loci.VERSION must be 0.6.8")
+assert(direct_loci.VERSION == "0.6.9", "direct_loci.VERSION must be 0.6.9")
 
 -- 6.2 Entity submodule direct test
 local entity_mod = require("loci.entity")
@@ -780,6 +780,293 @@ assert(entity_mod.float_to_bits(1.0) == 65536, "float_to_bits should convert 1.0
 local test_ent = entity_mod.new_entity(99, "Warrior")
 assert(test_ent.id == 99, "new entity id should match")
 assert(test_ent.blueprint == "Warrior", "new entity blueprint should match")
+
+-- 6.2b Fixed-Point Conversion Helpers (Issue #25)
+do
+    -- nil fallbacks & zero
+    assert(entity_mod.bits_to_float(nil) == 0.0, "bits_to_float(nil) must return 0.0")
+    assert(entity_mod.float_to_bits(nil) == 0, "float_to_bits(nil) must return 0")
+    assert(entity_mod.bits_to_float(0) == 0.0, "bits_to_float(0) must return 0.0")
+    assert(entity_mod.float_to_bits(0.0) == 0, "float_to_bits(0.0) must return 0")
+
+    -- Positive & negative integers
+    assert(entity_mod.bits_to_float(65536) == 1.0, "bits_to_float(65536) must be 1.0")
+    assert(entity_mod.float_to_bits(1.0) == 65536, "float_to_bits(1.0) must be 65536")
+    assert(entity_mod.bits_to_float(-65536) == -1.0, "bits_to_float(-65536) must be -1.0")
+    assert(entity_mod.float_to_bits(-1.0) == -65536, "float_to_bits(-1.0) must be -65536")
+    assert(entity_mod.bits_to_float(2752512) == 42.0, "bits_to_float(2752512) must be 42.0")
+    assert(entity_mod.float_to_bits(42.0) == 2752512, "float_to_bits(42.0) must be 2752512")
+    assert(entity_mod.bits_to_float(-6553600) == -100.0, "bits_to_float(-6553600) must be -100.0")
+    assert(entity_mod.float_to_bits(-100.0) == -6553600, "float_to_bits(-100.0) must be -6553600")
+
+    -- Exact dyadic I16F16 fractions
+    local exact_cases = {
+        { 0.5, 32768 },
+        { -0.5, -32768 },
+        { 0.25, 16384 },
+        { -0.75, -49152 },
+        { 12.375, 811008 },
+        { -3.125, -204800 },
+        { 1.0 / 65536.0, 1 },
+        { -1.0 / 65536.0, -1 },
+    }
+    for _, case in ipairs(exact_cases) do
+        local f_val, b_val = case[1], case[2]
+        assert(entity_mod.bits_to_float(b_val) == f_val,
+            "bits_to_float mismatch for bits " .. tostring(b_val))
+        assert(entity_mod.float_to_bits(f_val) == b_val,
+            "float_to_bits mismatch for float " .. tostring(f_val))
+    end
+
+    -- Non-dyadic fractions round-trip within 1 LSB (1/65536)
+    local step = 1.0 / 65536.0
+    for _, val in ipairs({ 0.1, -0.3 }) do
+        local rt = entity_mod.bits_to_float(entity_mod.float_to_bits(val))
+        assert(math.abs(rt - val) <= step,
+            "I16F16 round-trip error exceeded 1 LSB for " .. tostring(val))
+    end
+
+    -- Large signed 32-bit I16F16 coordinate bounds
+    assert(entity_mod.bits_to_float(2147418112) == 32767.0, "bits_to_float(2147418112) must be 32767.0")
+    assert(entity_mod.float_to_bits(32767.0) == 2147418112, "float_to_bits(32767.0) must be 2147418112")
+    assert(entity_mod.bits_to_float(-2147483648) == -32768.0, "bits_to_float(-2147483648) must be -32768.0")
+    assert(entity_mod.float_to_bits(-32768.0) == -2147483648, "float_to_bits(-32768.0) must be -2147483648")
+
+    local max_i16f16 = 32767 + 65535 / 65536.0
+    assert(math.abs(entity_mod.bits_to_float(2147483647) - max_i16f16) < 1e-9,
+        "bits_to_float(2147483647) must equal 32767 + 65535/65536")
+    assert(entity_mod.float_to_bits(max_i16f16) == 2147483647,
+        "float_to_bits(32767 + 65535/65536) must equal 2147483647")
+end
+
+-- 6.2c Entity Property Diffing (sync_properties & on_property_changed) (Issue #25)
+do
+    -- Direct sync_properties unit tests
+    local diff_ent = entity_mod.new_entity(620, "DiffUnit")
+    local direct_events = {}
+    local function record_direct(ent, key, old_val, new_val)
+        table.insert(direct_events, { ent = ent, key = key, old_val = old_val, new_val = new_val })
+    end
+
+    -- 1. Initial spawn (is_new == true): auto-casts values, must NOT fire callback
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "100" },
+        { key = "alive", value = "true" },
+        { key = "team", value = "red" },
+    }, true, record_direct)
+    assert(#direct_events == 0, "sync_properties must not fire callback when is_new == true")
+    assert(diff_ent.hp == 100 and type(diff_ent.hp) == "number", "hp must be auto-casted to number")
+    assert(diff_ent.alive == true and type(diff_ent.alive) == "boolean", "alive must be auto-casted to boolean")
+    assert(diff_ent.team == "red" and type(diff_ent.team) == "string", "team must remain string")
+
+    -- 2. Unchanged tick (is_new == false): must NOT fire duplicate callbacks
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "100" },
+        { key = "alive", value = "true" },
+        { key = "team", value = "red" },
+    }, false, record_direct)
+    assert(#direct_events == 0, "sync_properties must not fire callback when values are unchanged")
+
+    -- 3. Transitions across number, boolean, string, and added key
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "75.5" },
+        { key = "alive", value = "false" },
+        { key = "team", value = "blue" },
+        { key = "shield", value = "25" },
+        { key = "status", value = "idle" },
+    }, false, record_direct)
+    assert(#direct_events == 5, "expected 5 property change events on transition tick, got " .. #direct_events)
+    local by_key = {}
+    for _, ev in ipairs(direct_events) do
+        assert(ev.ent == diff_ent, "callback entity reference must match")
+        by_key[ev.key] = ev
+    end
+    assert(by_key.hp.old_val == 100 and by_key.hp.new_val == 75.5, "hp transition 100 -> 75.5")
+    assert(by_key.alive.old_val == true and by_key.alive.new_val == false, "alive transition true -> false")
+    assert(by_key.team.old_val == "red" and by_key.team.new_val == "blue", "team transition red -> blue")
+    assert(by_key.shield.old_val == nil and by_key.shield.new_val == 25, "shield addition nil -> 25")
+    assert(by_key.status.old_val == nil and by_key.status.new_val == "idle", "status addition nil -> idle")
+
+    -- 4. Cross-type transition (string -> number) and removed key (team omitted)
+    direct_events = {}
+    entity_mod.sync_properties(diff_ent, {
+        { key = "hp", value = "75.5" },
+        { key = "alive", value = "false" },
+        { key = "shield", value = "25" },
+        { key = "status", value = "0" },
+    }, false, record_direct)
+    assert(#direct_events == 2, "expected 2 events (status cross-type + team removal), got " .. #direct_events)
+    by_key = {}
+    for _, ev in ipairs(direct_events) do
+        by_key[ev.key] = ev
+    end
+    assert(by_key.status.old_val == "idle" and by_key.status.new_val == 0 and type(by_key.status.new_val) == "number",
+        "cross-type transition 'idle' -> 0")
+    assert(by_key.team.old_val == "blue" and by_key.team.new_val == nil, "removed key must report old_val -> nil")
+    assert(diff_ent.properties.team == nil, "removed key must be cleared from entity.properties")
+
+    -- Integration test via loci._handle_world_state and loci.on_property_changed
+    local saved = {
+        entities = loci.entities,
+        entities_cache = loci._entities_list_cache,
+        obstacles = loci.obstacles,
+        obstacles_cache = loci._obstacles_list_cache,
+        globals = loci.globals,
+        server_tick_rate = loci.server_tick_rate,
+        network_stats = loci.network_stats,
+        my_entity_id = loci.my_entity_id,
+        player_name = loci._player_name,
+        snapshot_buffer = loci._snapshot_buffer,
+        last_tick = loci._last_state_tick,
+        last_ts = loci._last_state_timestamp,
+        last_state_t = loci._last_state_received_time,
+        last_pkt_t = loci._last_packet_received_time,
+        mock_time = loci._mock_time,
+        on_prop = loci.on_property_changed,
+        on_spawn = loci.on_entity_spawned,
+        on_despawn = loci.on_entity_despawned,
+    }
+
+    loci.entities = {}
+    loci._entities_list_cache = nil
+    loci.obstacles = {}
+    loci._obstacles_list_cache = nil
+    loci.network_stats = nil
+    loci.my_entity_id = nil
+    loci._player_name = nil
+    loci._snapshot_buffer = {}
+    loci._last_state_tick = nil
+    loci._last_state_timestamp = nil
+    loci.on_entity_spawned = function() end
+    loci.on_entity_despawned = function() end
+
+    local ws_events = {}
+    local ws_event_count = 0
+    loci.on_property_changed = function(entity, key, old_val, new_val)
+        ws_event_count = ws_event_count + 1
+        ws_events[key] = { entity = entity, old_val = old_val, new_val = new_val }
+    end
+
+    -- Tick 1: initial spawn of entity 621
+    loci._mock_time = 620.0
+    loci._handle_world_state({
+        tick = 1,
+        timestamp = 33,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "100" },
+                    { key = "stunned", value = "false" },
+                    { key = "role", value = "tank" },
+                }
+            }
+        }
+    })
+    local ws_ent = loci.entities[621]
+    assert(ws_ent ~= nil, "entity 621 must be spawned")
+    assert(ws_event_count == 0, "on_property_changed must not fire on initial spawn")
+    assert(ws_ent.hp == 100 and ws_ent.stunned == false and ws_ent.role == "tank", "initial properties must be auto-casted")
+
+    -- Tick 2: same properties -> no callback firing
+    loci._mock_time = 620.033
+    loci._handle_world_state({
+        tick = 2,
+        timestamp = 66,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "100" },
+                    { key = "stunned", value = "false" },
+                    { key = "role", value = "tank" },
+                }
+            }
+        }
+    })
+    assert(ws_event_count == 0, "on_property_changed must not fire when properties are unchanged")
+
+    -- Tick 3: transitions + addition + removal
+    loci._mock_time = 620.066
+    loci._handle_world_state({
+        tick = 3,
+        timestamp = 99,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "80" },
+                    { key = "stunned", value = "true" },
+                    { key = "buff", value = "haste" },
+                }
+            }
+        }
+    })
+    assert(ws_event_count == 4, "expected 4 on_property_changed events on tick 3, got " .. ws_event_count)
+    assert(ws_events.hp and ws_events.hp.entity == ws_ent and ws_events.hp.old_val == 100 and ws_events.hp.new_val == 80,
+        "hp transition 100 -> 80 via _handle_world_state")
+    assert(ws_events.stunned and ws_events.stunned.entity == ws_ent and ws_events.stunned.old_val == false and ws_events.stunned.new_val == true,
+        "stunned transition false -> true via _handle_world_state")
+    assert(ws_events.buff and ws_events.buff.entity == ws_ent and ws_events.buff.old_val == nil and ws_events.buff.new_val == "haste",
+        "buff addition nil -> 'haste' via _handle_world_state")
+    assert(ws_events.role and ws_events.role.entity == ws_ent and ws_events.role.old_val == "tank" and ws_events.role.new_val == nil,
+        "role removal 'tank' -> nil via _handle_world_state")
+
+    -- Tick 4: unchanged again -> 0 additional firings
+    ws_event_count = 0
+    ws_events = {}
+    loci._mock_time = 620.100
+    loci._handle_world_state({
+        tick = 4,
+        timestamp = 132,
+        entities = {
+            {
+                id = 621,
+                name = "Hero",
+                entity_type = "PLAYER",
+                position = { x_bits = 0, y_bits = 0 },
+                velocity = { x_bits = 0, y_bits = 0 },
+                properties = {
+                    { key = "hp", value = "80" },
+                    { key = "stunned", value = "true" },
+                    { key = "buff", value = "haste" },
+                }
+            }
+        }
+    })
+    assert(ws_event_count == 0, "on_property_changed must not fire on subsequent unchanged tick")
+
+    loci.entities = saved.entities
+    loci._entities_list_cache = saved.entities_cache
+    loci.obstacles = saved.obstacles
+    loci._obstacles_list_cache = saved.obstacles_cache
+    loci.globals = saved.globals
+    loci.server_tick_rate = saved.server_tick_rate
+    loci.network_stats = saved.network_stats
+    loci.my_entity_id = saved.my_entity_id
+    loci._player_name = saved.player_name
+    loci._snapshot_buffer = saved.snapshot_buffer
+    loci._last_state_tick = saved.last_tick
+    loci._last_state_timestamp = saved.last_ts
+    loci._last_state_received_time = saved.last_state_t
+    loci._last_packet_received_time = saved.last_pkt_t
+    loci._mock_time = saved.mock_time
+    loci.on_property_changed = saved.on_prop
+    loci.on_entity_spawned = saved.on_spawn
+    loci.on_entity_despawned = saved.on_despawn
+end
 
 -- 6.3 Netcode buffer submodule test
 local buffer_mod = require("loci.netcode.buffer")
@@ -941,10 +1228,12 @@ assert(loci.my_entity_id == nil, "watchdog clears my_entity_id on timeout")
 assert(loci._active_move_cleared_by_timeout == true, "_active_move_cleared_by_timeout must be true")
 
 local entity_available_in_callback = false
+local entity_name_in_callback = nil
 local orig_reconnected_cb = loci.on_reconnected
 loci.on_reconnected = function(id)
     local me = loci.get_my_entity()
     entity_available_in_callback = (me ~= nil and me.id == id and me.x == 250)
+    entity_name_in_callback = me and me.name
 end
 loci._handle_world_state({
     tick = 200,
@@ -960,6 +1249,7 @@ loci._handle_world_state({
     }
 })
 assert(entity_available_in_callback == true, "get_my_entity() must return populated entity inside on_reconnected")
+assert(entity_name_in_callback == "Player_S7", "on_reconnected must see the authoritative entity name")
 assert(math.abs(s7_ent.vx - 3.0) < 0.001, "timeout-cleared velocity must mirror server_vx (3.0) until send_move resyncs")
 loci._mock_time = 1008.216
 loci.update(0.016)
@@ -1256,7 +1546,42 @@ obs_tester.y = 9.0 -- overlapping pillar at (0, 12) radius 2 + player radius 2 =
 pred_submod.resolve_obstacle_collisions(obs_tester, loci.get_obstacles(), 2.0)
 assert(math.abs(obs_tester.y - 8.0) < 0.001, "Circle pillar pushback should place entity at y=8.0, got " .. tostring(obs_tester.y))
 
--- 8.4 Full Protobuf binary roundtrip (schema.lua + pb) when lua-protobuf is loaded
+-- 8.4 Per-entity collider radius and legacy fallback
+do
+    local wall = loci.get_obstacle(10)
+    local prediction_ctx = { obstacles = { wall }, netcode = loci.netcode }
+    loci._handle_world_state({ entities = {
+        { id = 900, name = "ObsTester", radius_bits = 3.25 * 65536, properties = { { key = "radius", value = "2" } } },
+        { id = 901, name = "SmallCollider", radius_bits = 1.5 * 65536 }
+    } })
+    local small_collider = loci.entities[901]
+    assert(obs_tester.radius == 3.25 and obs_tester:get_radius() == 3.25, "snapshot radius must override the legacy property")
+    assert(obs_tester:get("radius") == 2, "legacy property must still be available through Entity:get")
+    assert(small_collider.radius == 1.5 and small_collider:get_radius() == 1.5, "new entities must expose the decoded radius")
+
+    obs_tester.x, obs_tester.y = 9, 0
+    small_collider.x, small_collider.y = 9, 0
+    pred_submod.predict_local_player(obs_tester, prediction_ctx, 0, 30, false)
+    pred_submod.predict_local_player(small_collider, prediction_ctx, 0, 30, false)
+    assert(obs_tester.x == 6.75 and small_collider.x == 8.5, "prediction must stop each collider at its own wall edge")
+
+    loci._handle_world_state({ entities = {
+        { id = 900, name = "ObsTester", radius_bits = 0, properties = { { key = "radius", value = "2.5" } } },
+        { id = 901, name = "SmallCollider", radius_bits = 2.75 * 65536 },
+        { id = 902, name = "LegacyCollider" }
+    } })
+    assert(obs_tester.radius == 2.5 and obs_tester:get_radius() == 2.5, "zero radius_bits must restore legacy property fallback")
+    assert(small_collider.radius == 2.75, "a later snapshot must update the radius on an existing entity")
+    loci.netcode.default_entity_radius = 1.75
+    local legacy_collider = loci.entities[902]
+    assert(legacy_collider.radius == 1.75 and legacy_collider:get_radius() == 1.75, "missing radius must use the configured default")
+    legacy_collider.x, legacy_collider.y = 9, 0
+    pred_submod.predict_local_player(legacy_collider, prediction_ctx, 0, 30, false)
+    assert(legacy_collider.x == 8.25, "prediction must use the configured default for legacy snapshots")
+    loci.netcode.default_entity_radius = 2.0
+end
+
+-- 8.5 Full Protobuf binary roundtrip (schema.lua + pb) when lua-protobuf is loaded
 local orig_match_cb = loci.on_match_state_changed
 local orig_match_state = loci.match_state
 local orig_match_winner = loci.match_winner
@@ -1278,6 +1603,7 @@ if ok_pb and pb then
                 {
                     id = 900,
                     name = "ObsTester",
+                    radius_bits = 2.5 * 65536,
                     position = { x_bits = 0, y_bits = 0 },
                     velocity = { x_bits = 0, y_bits = 0 }
                 }
@@ -1311,6 +1637,7 @@ if ok_pb and pb then
     loci._mock_time = 2002.000
     loci._dispatch_raw_packet(raw_pkt)
 
+    assert(loci.get_my_entity():get_radius() == 2.5, "Protobuf entity collider radius roundtrip mismatch")
     local pb_crate = loci.get_obstacle(55)
     local pb_portal = loci.get_obstacle(56)
     assert(pb_crate ~= nil and pb_crate.x == 15 and pb_crate.y == -3 and pb_crate.width == 4 and pb_crate.is_solid == true and pb_crate.hp == 3, "Protobuf crate roundtrip mismatch")
@@ -1879,5 +2206,329 @@ loci.entities = {}
 loci._entities_list_cache = nil
 loci._snapshot_buffer = {}
 loci._mock_time = nil
+
+-- Entity names follow WorldState snapshots for an existing ID.
+do
+    local spawn_name
+    local original_on_entity_spawned = loci.on_entity_spawned
+    loci.on_entity_spawned = function(ent)
+        spawn_name = ent.name
+    end
+
+    loci._handle_world_state({ entities = { { id = 1001, name = "Sentinel", entity_type = "NPC" } } })
+    local ent = loci.entities[1001]
+    assert(spawn_name == "Sentinel", "on_entity_spawned must see the authoritative entity name")
+    assert(ent.name == "Sentinel" and ent.blueprint == "Sentinel", "creation must set name and blueprint")
+
+    loci._handle_world_state({ entities = { { id = 1001, name = "Guardian", entity_type = "PROP" } } })
+    assert(loci.entities[1001] == ent and spawn_name == "Sentinel", "rename must update the same entity without respawning")
+    assert(ent.name == "Guardian" and ent.blueprint == "Guardian", "rename must synchronize name and blueprint")
+    assert(ent.entity_type == "prop", "entity type must still update in the same snapshot as a rename")
+    assert(#loci.get_entities_by_blueprint("Sentinel") == 0 and loci.get_entities_by_blueprint("Guardian")[1] == ent,
+        "blueprint lookup must use the new name")
+
+    loci._handle_world_state({ entities = { { id = 1001 } } })
+    assert(ent.name == "Guardian" and ent.blueprint == "Guardian", "omitted name must preserve the last known name")
+    loci._handle_world_state({ entities = { { id = 1001, name = "" } } })
+    assert(ent.name == "Guardian" and ent.blueprint == "Guardian", "empty name must preserve the last known name")
+
+    loci.on_entity_spawned = original_on_entity_spawned
+end
+
+-- ============================================================================
+-- 12. Synthetic Jitter, Out-of-Order Delivery & Watchdog Loss Fix (Issue #24)
+-- ============================================================================
+do
+    local proto_submod_12 = require("loci.network.protocol")
+    local orig_random = math.random
+
+    local saved = {
+        sim_latency = loci.netcode.simulate_latency,
+        sim_jitter = loci.netcode.simulate_jitter,
+        sim_loss = loci.netcode.simulate_packet_loss,
+        conn_timeout = loci.netcode.connection_timeout,
+        auto_reconnect = loci.netcode.auto_reconnect,
+        udp = loci._udp,
+        send_intent = loci._send_intent,
+        dispatch_raw = loci._dispatch_raw_packet,
+        on_lost = loci.on_connection_lost,
+        my_entity_id = loci.my_entity_id,
+        player_name = loci._player_name,
+        is_reconnecting = loci._is_reconnecting,
+        last_pkt_t = loci._last_packet_received_time,
+        last_state_t = loci._last_state_received_time,
+        last_state_tick = loci._last_state_tick,
+        last_state_timestamp = loci._last_state_timestamp,
+        snapshot_buffer = loci._snapshot_buffer,
+        delayed_in = loci._delayed_packet_queue,
+        delayed_out = loci._delayed_outbound_queue,
+        mock_time = loci._mock_time,
+    }
+
+    local function with_mock_random(seq, fn)
+        local idx = 0
+        math.random = function(...)
+            idx = idx + 1
+            return seq[idx] or 0.5
+        end
+        local ok, err = pcall(fn)
+        math.random = orig_random
+        if not ok then error(err) end
+    end
+
+    -- 12.1 Default simulate_jitter is 0.0
+    assert(loci.netcode.simulate_jitter == 0.0, "simulate_jitter must default to 0.0")
+
+    -- 12.2 Outbound simulate_jitter: variable delays, same-tick reordering, FIFO stability & clamp
+    local sent_out = {}
+    loci._udp = {
+        send = function(self, data) table.insert(sent_out, data) end,
+        receive = function() return nil, "timeout" end,
+        close = function() end
+    }
+    loci._send_intent = function() end
+    loci._player_name = nil
+    loci.my_entity_id = nil
+    loci._is_reconnecting = false
+    loci._delayed_outbound_queue = {}
+    loci._delayed_packet_queue = {}
+    loci.netcode.simulate_packet_loss = 0.0
+    loci.netcode.simulate_latency = 0.050
+    loci.netcode.simulate_jitter = 0.030
+
+    with_mock_random({ 0.95, 0.50, 0.05 }, function()
+        proto_submod_12.deliver_encoded_packet(loci, "out_1", 8000.000)
+        proto_submod_12.deliver_encoded_packet(loci, "out_2", 8000.000)
+        proto_submod_12.deliver_encoded_packet(loci, "out_3", 8000.000)
+    end)
+
+    assert(#sent_out == 0, "all 3 jittered outbound packets must be queued")
+    assert(#loci._delayed_outbound_queue == 3, "expected 3 queued outbound packets")
+    assert(math.abs(loci._delayed_outbound_queue[1].deliver_at - 8000.077) < 1e-6, "out_1 deliver_at mismatch")
+    assert(math.abs(loci._delayed_outbound_queue[2].deliver_at - 8000.050) < 1e-6, "out_2 deliver_at mismatch")
+    assert(math.abs(loci._delayed_outbound_queue[3].deliver_at - 8000.023) < 1e-6, "out_3 deliver_at mismatch")
+
+    -- Flush all 3 in a single tick -> must deliver in ascending deliver_at order
+    loci._mock_time = 8000.100
+    loci.update(0.016)
+    assert(#sent_out == 3, "all 3 outbound packets must flush at 8000.100")
+    assert(sent_out[1] == "out_3" and sent_out[2] == "out_2" and sent_out[3] == "out_1",
+        "outbound jitter must reorder ready packets by deliver_at")
+    assert(#loci._delayed_outbound_queue == 0, "outbound queue must drain completely")
+
+    -- Equal deliver_at preserves FIFO insertion order
+    sent_out = {}
+    with_mock_random({ 0.50, 0.50 }, function()
+        proto_submod_12.deliver_encoded_packet(loci, "fifo_1", 8001.000)
+        proto_submod_12.deliver_encoded_packet(loci, "fifo_2", 8001.000)
+    end)
+    loci._mock_time = 8001.100
+    loci.update(0.016)
+    assert(sent_out[1] == "fifo_1" and sent_out[2] == "fifo_2", "equal deliver_at must preserve FIFO order")
+
+    -- Negative delay clamping when simulate_latency = 0.0 and simulate_jitter > 0
+    sent_out = {}
+    loci.netcode.simulate_latency = 0.0
+    loci.netcode.simulate_jitter = 0.020
+    with_mock_random({ 0.0, 1.0 }, function()
+        proto_submod_12.deliver_encoded_packet(loci, "clamp_immediate", 8002.000)
+        proto_submod_12.deliver_encoded_packet(loci, "clamp_delayed", 8002.000)
+    end)
+    assert(#sent_out == 1 and sent_out[1] == "clamp_immediate", "clamped <=0ms jitter packet must send immediately")
+    assert(#loci._delayed_outbound_queue == 1 and math.abs(loci._delayed_outbound_queue[1].deliver_at - 8002.020) < 1e-6,
+        "positive jitter packet must queue for +20ms")
+    loci._delayed_outbound_queue = {}
+
+    -- 12.3 Inbound simulate_jitter: reordering and delayed watchdog timestamp
+    local inbound_queue = { "in_1", "in_2" }
+    local dispatched_in = {}
+    loci._udp = {
+        send = function() end,
+        receive = function()
+            if #inbound_queue > 0 then
+                return table.remove(inbound_queue, 1)
+            end
+            return nil, "timeout"
+        end,
+        close = function() end
+    }
+    loci._dispatch_raw_packet = function(data)
+        table.insert(dispatched_in, data)
+    end
+    loci._delayed_packet_queue = {}
+    loci.netcode.simulate_latency = 0.050
+    loci.netcode.simulate_jitter = 0.030
+    loci.netcode.connection_timeout = 4.0
+    local false_timeout = false
+    loci.on_connection_lost = function() false_timeout = true end
+    loci.my_entity_id = 819
+    loci._last_packet_received_time = 8096.550
+    loci._mock_time = 8100.500
+
+    with_mock_random({ 0.95, 0.05 }, function()
+        loci.update(0.016)
+    end)
+
+    assert(#dispatched_in == 0, "delayed inbound packets must not dispatch immediately")
+    assert(#loci._delayed_packet_queue == 2, "expected 2 queued inbound packets")
+    assert(loci._last_packet_received_time == 8096.550,
+        "watchdog timestamp must NOT refresh while inbound packets are still queued")
+
+    loci._mock_time = 8100.600
+    loci.update(0.016)
+    assert(#dispatched_in == 2, "both inbound packets must dispatch once deliver_at passes")
+    assert(dispatched_in[1] == "in_2" and dispatched_in[2] == "in_1",
+        "inbound jitter must reorder ready packets by deliver_at")
+    assert(loci._last_packet_received_time == 8100.600,
+        "watchdog timestamp must update upon effective inbound delivery")
+    assert(not false_timeout and loci.my_entity_id == 819,
+        "ready queued packets must be delivered before declaring a heartbeat timeout")
+
+    -- Immediate zero-delay inbound packet updates watchdog timestamp immediately
+    inbound_queue = { "in_immediate" }
+    dispatched_in = {}
+    loci.netcode.simulate_latency = 0.0
+    loci.netcode.simulate_jitter = 0.0
+    loci._mock_time = 8104.650
+    loci.update(0.016)
+    assert(#dispatched_in == 1 and dispatched_in[1] == "in_immediate", "zero-delay packet must dispatch immediately")
+    assert(loci._last_packet_received_time == 8104.650, "zero-delay packet must update watchdog timestamp immediately")
+    assert(not false_timeout and loci.my_entity_id == 819,
+        "an immediately delivered packet must also prevent a heartbeat timeout")
+
+    -- 12.4 Watchdog starvation under simulate_packet_loss = 1.0 with active socket traffic
+    local loss_dispatched = 0
+    local lost_reason = nil
+    local poll_burst = 0
+    loci._udp = {
+        send = function() end,
+        receive = function()
+            if poll_burst == 0 then
+                poll_burst = 1
+                return "dropped_world_state_bytes"
+            end
+            poll_burst = 0
+            return nil, "timeout"
+        end,
+        close = function() end
+    }
+    loci._dispatch_raw_packet = function()
+        loss_dispatched = loss_dispatched + 1
+    end
+    loci.on_connection_lost = function(reason)
+        lost_reason = reason
+    end
+    loci.my_entity_id = 820
+    loci._player_name = "LossTester"
+    loci._is_reconnecting = false
+    loci.netcode.connection_timeout = 4.0
+    loci.netcode.auto_reconnect = false
+    loci.netcode.simulate_packet_loss = 1.0
+    loci.netcode.simulate_latency = 0.0
+    loci.netcode.simulate_jitter = 0.0
+    loci._delayed_packet_queue = {}
+    loci._delayed_outbound_queue = {}
+    loci._last_packet_received_time = 8200.000
+    loci._last_state_received_time = 8200.000
+
+    for _, t in ipairs({ 8201.0, 8202.0, 8203.0, 8203.9 }) do
+        loci._mock_time = t
+        loci.update(0.016)
+        assert(loss_dispatched == 0, "100% simulate_packet_loss must drop all inbound packets")
+        assert(loci._last_packet_received_time == 8200.000,
+            "dropped packets must NOT refresh _last_packet_received_time")
+        assert(lost_reason == nil, "connection must not time out before connection_timeout elapses")
+    end
+
+    loci._mock_time = 8204.1
+    loci.update(0.016)
+    assert(lost_reason == "heartbeat timeout",
+        "100% simulate_packet_loss must trigger on_connection_lost('heartbeat timeout'), got: " .. tostring(lost_reason))
+    assert(loci.my_entity_id == nil, "watchdog timeout must clear my_entity_id")
+    assert(loci._is_reconnecting == true, "watchdog timeout must set _is_reconnecting = true")
+    assert(loci._last_state_tick == nil and loci._last_state_timestamp == nil,
+        "reconnecting after a timeout must allow a restarted server's tick sequence")
+
+    -- 12.5 Delayed WorldState packets traverse the real decoder and snapshot handler.
+    if ok_pb and pb then
+        local snapshot_fields = {
+            "entities", "_entities_list_cache", "obstacles", "_obstacles_list_cache",
+            "globals", "server_tick_rate", "network_stats", "on_entity_spawned",
+            "on_property_changed", "_schema_loaded",
+        }
+        local snapshot_saved = {}
+        for _, field in ipairs(snapshot_fields) do
+            snapshot_saved[field] = loci[field]
+        end
+        loci.entities = {}
+        loci.obstacles = {}
+        loci._entities_list_cache = nil
+        loci._obstacles_list_cache = nil
+        loci.network_stats = stats_submod.new({ capacity = 4 })
+        loci.on_entity_spawned = function() end
+        local property_changes = 0
+        loci.on_property_changed = function() property_changes = property_changes + 1 end
+        loci._schema_loaded = true
+        loci._dispatch_raw_packet = saved.dispatch_raw
+        loci.netcode.simulate_packet_loss = 0.0
+        loci.netcode.simulate_latency = 0.050
+        loci.netcode.simulate_jitter = 0.030
+
+        local function encode_snapshot(tick, hp)
+            return pb.encode("loci2d.ServerPacket", {
+                world_state = {
+                    tick = tick,
+                    timestamp = tick * 33,
+                    entities = { { id = 821, name = "JitterTester", properties = { { key = "hp", value = hp } } } },
+                },
+            })
+        end
+
+        local packets = { (encode_snapshot(10, "100")), (encode_snapshot(11, "80")) }
+        loci._udp = {
+            receive = function() return table.remove(packets, 1) end,
+        }
+        loci._mock_time = 8300.000
+        with_mock_random({ 0.95, 0.05 }, function() loci.update(0.016) end)
+        loci._mock_time = 8300.030
+        loci.update(0.030)
+        assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "the newer snapshot must apply first")
+        loci._mock_time = 8300.100
+        loci.update(0.070)
+        assert(loci._last_packet_received_time == 8300.100, "the stale packet must still count as received")
+        assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "a late snapshot must not roll back state")
+        assert(loci._last_state_received_time == 8300.030 and #loci._snapshot_buffer == 1,
+            "stale snapshots must not refresh prediction or enter the interpolation buffer")
+        assert(property_changes == 0 and loci.network_stats.out_of_order_count == 1,
+            "a stale snapshot must be visible in telemetry without firing property callbacks")
+
+        for _, field in ipairs(snapshot_fields) do
+            loci[field] = snapshot_saved[field]
+        end
+    end
+
+    -- Restore state
+    math.random = orig_random
+    loci.netcode.simulate_latency = saved.sim_latency
+    loci.netcode.simulate_jitter = saved.sim_jitter
+    loci.netcode.simulate_packet_loss = saved.sim_loss
+    loci.netcode.connection_timeout = saved.conn_timeout
+    loci.netcode.auto_reconnect = saved.auto_reconnect
+    loci._udp = saved.udp
+    loci._send_intent = saved.send_intent
+    loci._dispatch_raw_packet = saved.dispatch_raw
+    loci.on_connection_lost = saved.on_lost
+    loci.my_entity_id = saved.my_entity_id
+    loci._player_name = saved.player_name
+    loci._is_reconnecting = saved.is_reconnecting
+    loci._last_packet_received_time = saved.last_pkt_t
+    loci._last_state_received_time = saved.last_state_t
+    loci._last_state_tick = saved.last_state_tick
+    loci._last_state_timestamp = saved.last_state_timestamp
+    loci._snapshot_buffer = saved.snapshot_buffer
+    loci._delayed_packet_queue = saved.delayed_in
+    loci._delayed_outbound_queue = saved.delayed_out
+    loci._mock_time = saved.mock_time
+end
 
 print("All loci_client.lua SDK unit tests passed successfully!")
