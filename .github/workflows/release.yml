@@ -16,6 +16,10 @@ on:
         description: 'Force release even if tag already exists'
         type: boolean
         default: false
+      rebuild_macos:
+        description: 'Force native macOS rebuild of pb.dylib even if lib/src/ is unchanged'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,9 +32,13 @@ jobs:
       version: ${{ steps.get_version.outputs.version }}
       tag: ${{ steps.get_version.outputs.tag }}
       should_release: ${{ steps.check_release.outputs.should_release }}
+      build_macos_native: ${{ steps.check_macos.outputs.build_macos_native }}
+      macos_reuse_tag: ${{ steps.check_macos.outputs.macos_reuse_tag }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Determine Version and Tag
         id: get_version
@@ -66,6 +74,39 @@ jobs:
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check macOS Binary Reuse
+        id: check_macos
+        if: steps.check_release.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.get_version.outputs.tag }}
+          REBUILD_MACOS: ${{ github.event.inputs.rebuild_macos || 'false' }}
+        run: |
+          BUILD_MACOS_NATIVE="true"
+          MACOS_REUSE_TAG=""
+
+          if [[ "$REBUILD_MACOS" != "true" ]]; then
+            PREV_TAG=$(gh release list --repo "${{ github.repository }}" \
+              --exclude-drafts --exclude-pre-releases --limit 20 --json tagName \
+              --jq "[.[] | select(.tagName != \"${TAG}\")][0].tagName // \"\"")
+            if [[ -n "$PREV_TAG" ]]; then
+              HEAD_SRC_TREE=$(git rev-parse "HEAD:lib/src" 2>/dev/null || true)
+              PREV_SRC_TREE=$(git rev-parse "${PREV_TAG}:lib/src" 2>/dev/null || true)
+              HAS_MACOS_ASSET=$(gh release view "$PREV_TAG" --repo "${{ github.repository }}" --json assets \
+                --jq '[.assets[].name] | index("pb-macos-universal.dylib") != null' 2>/dev/null || echo "false")
+              if [[ -n "$HEAD_SRC_TREE" && "$HEAD_SRC_TREE" == "$PREV_SRC_TREE" && "$HAS_MACOS_ASSET" == "true" ]]; then
+                BUILD_MACOS_NATIVE="false"
+                MACOS_REUSE_TAG="$PREV_TAG"
+                echo "lib/src/ unchanged since ${PREV_TAG} (tree ${HEAD_SRC_TREE}); reusing pb-macos-universal.dylib without macOS runner."
+              else
+                echo "lib/src/ changed or asset missing (prev=${PREV_TAG}, head=${HEAD_SRC_TREE}, prev_tree=${PREV_SRC_TREE}, has_asset=${HAS_MACOS_ASSET}); building natively on macOS."
+              fi
+            fi
+          fi
+
+          echo "build_macos_native=${BUILD_MACOS_NATIVE}" >> "$GITHUB_OUTPUT"
+          echo "macos_reuse_tag=${MACOS_REUSE_TAG}" >> "$GITHUB_OUTPUT"
+
   build-linux:
     name: Build Linux Binary (pb.so)
     needs: check-version
@@ -91,7 +132,7 @@ jobs:
   build-macos:
     name: Build macOS Binary (pb.dylib)
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true'
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.build_macos_native == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout Repository
@@ -117,23 +158,38 @@ jobs:
     name: Build Windows Binary (pb.dll)
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Fetch Love2D Windows Lua51 DLL and Compile
-        shell: bash
+      - name: Install MinGW-w64 & Archive Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 curl unzip file
+
+      - name: Fetch Love2D Windows Lua51 DLL and Cross-Compile
         run: |
           mkdir -p build-out love-win
           # Download official Love2D 11.5 64-bit release to obtain lua51.dll
           curl -fSL -o love-win.zip "https://github.com/love2d/love/releases/download/11.5/love-11.5-win64.zip"
           unzip -q -o love-win.zip -d love-win/
           cp love-win/love-11.5-win64/lua51.dll .
-          
-          # Compile pb.dll directly linking against lua51.dll using MinGW gcc
-          gcc -O2 -shared -s -Ilib/src/include lib/src/pb.c lua51.dll -o build-out/pb.dll
+
+          # Cross-compile pb.dll directly linking against lua51.dll using MinGW-w64 gcc
+          x86_64-w64-mingw32-gcc -O2 -shared -s -static-libgcc -Ilib/src/include lib/src/pb.c lua51.dll -o build-out/pb.dll
           ls -la build-out/pb.dll
+
+          # Verify PE32+ DLL format, luaopen_pb export, and no unexpected MinGW runtime DLL dependencies
+          file build-out/pb.dll | grep -q "PE32+.*DLL"
+          x86_64-w64-mingw32-objdump -p build-out/pb.dll | grep -q "luaopen_pb"
+          DLLS=$(x86_64-w64-mingw32-objdump -p build-out/pb.dll | grep "DLL Name:" || true)
+          echo "$DLLS"
+          echo "$DLLS" | grep -iq "lua51.dll"
+          if echo "$DLLS" | grep -iqE "libgcc|libwinpthread|libstdc\+\+"; then
+            echo "::error::Unexpected MinGW runtime DLL dependency in pb.dll"
+            exit 1
+          fi
 
       - name: Upload Windows Binary
         uses: actions/upload-artifact@v4
@@ -145,6 +201,16 @@ jobs:
   publish-release:
     name: Package & Publish GitHub Release
     needs: [check-version, build-linux, build-macos, build-windows]
+    if: |
+      always() &&
+      needs.check-version.result == 'success' &&
+      needs.check-version.outputs.should_release == 'true' &&
+      needs.build-linux.result == 'success' &&
+      needs.build-windows.result == 'success' &&
+      (
+        (needs.check-version.outputs.build_macos_native == 'true' && needs.build-macos.result == 'success') ||
+        (needs.check-version.outputs.build_macos_native != 'true' && needs.build-macos.result == 'skipped')
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -157,10 +223,27 @@ jobs:
           path: downloaded-binaries/linux
 
       - name: Download macOS Binary
+        if: needs.check-version.outputs.build_macos_native == 'true'
         uses: actions/download-artifact@v4
         with:
           name: pb-macos
           path: downloaded-binaries/macos
+
+      - name: Reuse macOS Binary from Previous Release
+        if: needs.check-version.outputs.build_macos_native != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MACOS_REUSE_TAG: ${{ needs.check-version.outputs.macos_reuse_tag }}
+        run: |
+          mkdir -p downloaded-binaries/macos
+          gh release download "$MACOS_REUSE_TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "pb-macos-universal.dylib" \
+            --dir downloaded-binaries/macos
+          mv downloaded-binaries/macos/pb-macos-universal.dylib downloaded-binaries/macos/pb.dylib
+          test -s downloaded-binaries/macos/pb.dylib
+          file downloaded-binaries/macos/pb.dylib | grep -q "Mach-O universal binary"
+          ls -la downloaded-binaries/macos/pb.dylib
 
       - name: Download Windows Binary
         uses: actions/download-artifact@v4
