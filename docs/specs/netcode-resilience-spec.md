@@ -6,6 +6,8 @@
 **Architecture Records:** [ADR 0002](../adr/en/0002-netcode-packet-loss-resilience-and-auto-reconnect.md), [ADR 0003](../adr/en/0003-uplink-intent-reliability-and-wifi-horizon-calibration.md)  
 **Related Spec:** [Latency & Jitter Compensation Spec](./latency-compensation-spec.md)
 
+> **Version scope.** The acceptance status above records the v0.6.x design. For Block 2, [session lifecycle](session-lifecycle-spec.md) revises the state machine and sections 4.1–4.4 on world progress, heartbeat, ownership and bounded recovery. See [prediction](prediction-reconciliation-spec.md) for replay and [WAN validation](wan-validation-spec.md) for controlled network tests. The [Phase 7 proposal](../adr/en/0004-local-identity-session-and-wan-sync.md) awaits formal approval and implementation. Use the published SDK contract for current integrations.
+
 ---
 
 ## 1. Context & Observations

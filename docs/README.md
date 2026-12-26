@@ -1,0 +1,30 @@
+# Loci2D LÖVE SDK documentation
+
+[Português](README.pt-BR.md) · [Project README](../README.md)
+
+## Using the current SDK
+
+The Block 2 baseline is v0.6.9. For integration start with the [SDK README](../README.md), [interactive guide](index.html), [server scripting guide](server_scripts.html) and [packaged API reference](../AI_REFERENCE.md). The proposed APIs below are pending approval and implementation.
+
+## Phase 7 planning
+
+Read [ADR-0004](adr/en/0004-local-identity-session-and-wan-sync.md) for the choices and trade-offs. Use the [Block 2 plan](specs/phase7-block2-sdk-wan-plan.md) for delivery order and the [traceability table](specs/phase7-block2-sdk-wan-plan.md#traceability) for a direct route to each requirement group and acceptance matrix. The specifications are in English.
+
+| Question | Technical reference |
+|---|---|
+| Who owns the player, socket and timers? When can the game send input? | [Session lifecycle](specs/session-lifecycle-spec.md) |
+| How are moves replayed, custom models changed and retained data bounded? | [Prediction and reconciliation](specs/prediction-reconciliation-spec.md) |
+| How are WAN scenarios, recovery, coverage and evidence evaluated? | [WAN validation](specs/wan-validation-spec.md) |
+
+The domain specifications own detailed proposed behavior and tests. The plan tracks implementation and cross-project acceptance. Calibration and release are separate steps.
+
+## Architecture decisions
+
+- [ADR-0001](adr/en/0001-client-side-prediction-and-snapshot-interpolation.md) — Local prediction and snapshot interpolation
+- [ADR-0002](adr/en/0002-netcode-packet-loss-resilience-and-auto-reconnect.md) — Resilience and automatic reconnection
+- [ADR-0003](adr/en/0003-uplink-intent-reliability-and-wifi-horizon-calibration.md) — Input reliability and recovery
+- [ADR-0004](adr/en/0004-local-identity-session-and-wan-sync.md) — Local identity, session lifecycle and WAN synchronization
+
+## Earlier technical specifications
+
+The accepted [latency compensation](specs/latency-compensation-spec.md) and [netcode resilience](specs/netcode-resilience-spec.md) documents explain the v0.6.x design. Their scope notes identify proposed changes. Keep using the shipped SDK contract until the corresponding release is available.

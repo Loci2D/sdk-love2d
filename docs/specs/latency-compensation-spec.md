@@ -5,6 +5,8 @@
 **Compatibility:** `loci2d` v0.6.x+  
 **Architecture Record:** [ADR 0001](../adr/en/0001-client-side-prediction-and-snapshot-interpolation.md)
 
+> **Version scope.** The acceptance status above records the v0.6.x design. Sections 4–5 describe the original interpolation, prediction, smoothing and extension points. For Block 2 see [movement ACKs, live handlers and replayable models](prediction-reconciliation-spec.md) and [WAN quality measurement](wan-validation-spec.md). The [Phase 7 proposal](../adr/en/0004-local-identity-session-and-wan-sync.md) awaits formal approval and implementation. Use the published SDK contract for current integrations.
+
 ---
 
 ## 1. Context & Motivation
