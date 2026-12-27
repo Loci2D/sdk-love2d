@@ -54,7 +54,13 @@ O retorno `true` indica que a operação começou localmente. Durante uma substi
 
 A sala 0 seleciona a sala padrão do servidor. Guarde `get_session_token()` junto com host, porta e sala confirmada por `get_room_id()`, que retorna nil se a sala for desconhecida. `resume` pode reutilizar a credencial ativa nesse destino. `set_session_token(token)` reserva uma credencial para a próxima chamada explícita e nil limpa essa reserva. O getter prioriza a credencial ativa. Mantenha o convite (`access_token`) separado.
 
-O padrão exige a identidade da v0.7.1. Para servidores antigos, selecione `compatibility = "legacy"` antes da conexão. Na ausência de ID, apenas um PLAYER com nome exatamente igual pode assumir a identidade local. Homônimos geram erro. Sem sala e época, o reúso de endereço permanece ambíguo. Esta etapa usa máscara 0. Na retomada com escopo e sem histórico local confiável de sequência, o SDK espera um Pong correlacionado e um estado completo posterior com o jogador. Sem escopo, uma retomada incerta falha com `sequence_unavailable`.
+O padrão exige a identidade da v0.7.1. Para servidores antigos, selecione `compatibility = "legacy"` antes da conexão. Na ausência de ID, apenas um PLAYER com nome exatamente igual pode assumir a identidade local. Homônimos geram erro. Sem sala e época, o reúso de endereço permanece ambíguo. Conexões estritas anunciam as duas capacidades da v0.7.1 (máscara 3). Conexões em modo legado usam snapshots completos (máscara 0). Na retomada com escopo e sem histórico local confiável de sequência, o SDK espera um Pong correlacionado e um estado completo posterior com o jogador. Sem escopo, uma retomada incerta falha com `sequence_unavailable`.
+
+### Snapshots e obstáculos
+
+O SDK publica um tick após validar o snapshot inteiro e integrar os deltas aplicáveis. Confirma os ticks aplicados mesmo sem entrada do jogador. As listas de entidades e obstáculos seguem a ordem numérica crescente dos IDs. `get_snapshot_buffer()` devolve uma cópia das posições e velocidades autoritativas recentes, em unidades do mundo e unidades por tick. Use `x` e `y` para desenhar.
+
+Um snapshot compacto pode chegar antes dos fragmentos da geometria. O SDK mantém visível a última geometria completa, solicita os dados ausentes e pausa a predição que depende de colisões. Os comandos continuam disponíveis enquanto houver controle do jogador. Só uma revisão vazia completa limpa a geometria versionada. Exceder a capacidade ou esgotar a recuperação encerra a sessão com `obstacle_sync_failed` na fase `obstacles`.
 
 ### Recuperação e controles
 

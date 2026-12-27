@@ -30,6 +30,7 @@ math.random = function() error("unexpected global RNG use") end
 math.randomseed = math.random
 
 local loci = require("loci_client")
+loci._capabilities = 0 -- Preserve the full-state control.
 local schema = require("loci.network.schema")
 local contract = require("loci.network.contract")
 local ids = require("loci.uint64")

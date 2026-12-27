@@ -1,6 +1,7 @@
 -- One fresh SDK per process. The parent supplies monotonic elapsed seconds.
 local port, name, descriptor = ...
 local loci = require("loci")
+loci._capabilities = 0 -- Preserve the full-state control.
 local restored, rejected, failed = 0, 0, "-"
 loci.netcode.auto_reconnect = false
 loci.netcode.prediction_enabled = false

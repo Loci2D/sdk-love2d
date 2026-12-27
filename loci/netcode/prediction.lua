@@ -213,17 +213,17 @@ function prediction_module.lerp_server_fallback(entity, dt, tick_rate, snap_thre
     local vy_sec = (entity.vy or 0) * tick_rate
 
     if entity.server_x and entity.server_y then
-        entity.server_x = entity.server_x + vx_sec * dt
-        entity.server_y = entity.server_y + vy_sec * dt
+        entity._presentation_x = (entity._presentation_x or entity.server_x) + vx_sec * dt
+        entity._presentation_y = (entity._presentation_y or entity.server_y) + vy_sec * dt
 
-        local dx = entity.server_x - entity.x
-        local dy = entity.server_y - entity.y
+        local dx = entity._presentation_x - entity.x
+        local dy = entity._presentation_y - entity.y
         local dist2 = dx * dx + dy * dy
         local snap_thresh = snap_threshold or 50.0
 
         if dist2 > (snap_thresh * snap_thresh) then
-            entity.x = entity.server_x
-            entity.y = entity.server_y
+            entity.x = entity._presentation_x
+            entity.y = entity._presentation_y
         elseif dist2 > 0.01 then
             entity.x = entity.x + dx * math.min(1.0, 15.0 * dt)
             entity.y = entity.y + dy * math.min(1.0, 15.0 * dt)

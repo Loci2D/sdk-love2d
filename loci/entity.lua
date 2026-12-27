@@ -131,19 +131,24 @@ function entity_module.new_entity(id, blueprint, entity_type)
     return ent
 end
 
--- Cached to avoid GC pressure, returns a pooled shallow copy to prevent internal cache mutation
-function entity_module.get_entities(ctx)
-    ctx = ctx or loci_ctx
-    if not ctx then return {} end
-
+local function sorted_entities(ctx)
     if not ctx._entities_list_cache then
         local list = {}
         for _, e in pairs(ctx.entities) do
             table.insert(list, e)
         end
+        table.sort(list, function(a,b) return ids.compare_ids(a.id, b.id) end)
         ctx._entities_list_cache = list
     end
 
+    return ctx._entities_list_cache
+end
+
+-- Return a pooled shallow copy to prevent internal cache mutation.
+function entity_module.get_entities(ctx)
+    ctx = ctx or loci_ctx
+    if not ctx then return {} end
+    local cache = sorted_entities(ctx)
     if not ctx._public_entities_list then
         ctx._public_entities_list = {}
     end
@@ -152,8 +157,8 @@ function entity_module.get_entities(ctx)
     for i = 1, #public_list do
         public_list[i] = nil
     end
-    for i = 1, #ctx._entities_list_cache do
-        public_list[i] = ctx._entities_list_cache[i]
+    for i = 1, #cache do
+        public_list[i] = cache[i]
     end
 
     return public_list
@@ -163,7 +168,7 @@ function entity_module.get_entities_by_blueprint(ctx, blueprint_name)
     ctx = ctx or loci_ctx
     if not ctx then return {} end
     local list = {}
-    for _, e in pairs(ctx.entities) do
+    for _, e in ipairs(sorted_entities(ctx)) do
         if e.blueprint == blueprint_name then
             table.insert(list, e)
         end
@@ -177,12 +182,11 @@ function entity_module.get_entities_by_type(ctx, type_name)
     local target = entity_module.normalize_entity_type(type_name)
     if not target then return {} end
     local list = {}
-    for _, e in pairs(ctx.entities) do
+    for _, e in ipairs(sorted_entities(ctx)) do
         if e.entity_type == target then
             table.insert(list, e)
         end
     end
-    table.sort(list, function(a, b) return ids.compare_ids(a.id, b.id) end)
     return list
 end
 
@@ -195,7 +199,7 @@ function entity_module.get_entities_in_radius(ctx, center_x, center_y, radius)
     if not ctx then return {} end
     local list = {}
     local r2 = radius * radius
-    for _, e in pairs(ctx.entities) do
+    for _, e in ipairs(sorted_entities(ctx)) do
         local dx = e.x - center_x
         local dy = e.y - center_y
         if (dx * dx + dy * dy) <= r2 then

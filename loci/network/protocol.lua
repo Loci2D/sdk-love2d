@@ -6,12 +6,14 @@ local ids = require(prefix .. "uint64")
 local contract = require(prefix .. "network.contract")
 local simulator = require(prefix .. "network.simulator")
 local movement = require(prefix .. "network.sequence")
+local repair = require(prefix .. "network.repair")
 local protocol = {}
 
-function protocol.encode_game_packet(codec, sequence, now, intent, room, epoch)
+function protocol.encode_game_packet(codec, sequence, now, intent, room, epoch, ack, request)
     return codec.encode("loci2d.GamePacket", {
         sequence_id = sequence, timestamp = math.floor(now * 1000),
         intent = intent, room_id = room, session_epoch = epoch,
+        ack_snapshot_tick = ack, request_keyframe = request,
     })
 end
 
@@ -29,13 +31,36 @@ function protocol.handoff(owner, item, now)
     local ctx = owner.ctx
     if owner ~= ctx._active and owner ~= ctx._candidate then return false end
     if owner == ctx._active and (now >= owner.watchdog
-        or (owner.sync_deadline and now >= owner.sync_deadline)) then return false end
+        or (owner.sync_deadline and now >= owner.sync_deadline)
+        or (owner.geometry and owner.geometry.pending and now >= owner.geometry.pending.repair.deadline)) then return false end
     if item.gameplay and (not protocol.playable(owner) or item.revision ~= owner.revision
         or (item.kind == "move" and item.decision ~= owner.decision)) then return false end
     if item.stall_stop and (owner ~= ctx._active or owner.unsafe
         or owner.stall_stop ~= item.stall_stop) then return false end
     if item.join and (item.sequence ~= owner.latest or now >= owner.deadline) then return false end
-    if not owner.udp:send(item.data) then return false end
+    local r, intent = item.repair, item.intent
+    if r then
+        if r.queued ~= item.sequence or not repair.ready(r, now) then return false end
+        r.queued = nil
+        intent = repair.intent(owner, r)
+        if not intent then return false end
+    end
+    -- Stamp the latest applied ACK, including on delayed gameplay packets.
+    if item.deliver_at and (owner.delta or r) then
+        local ok, data = pcall(protocol.encode_game_packet, owner.codec, item.sequence,
+            item.created, intent, owner.room, owner.epoch, owner.ack_tick, r and r == owner.keyframe)
+        if not ok or not data then return false end
+        item.data = data
+    end
+    if r and #item.data > 1200 then return false end
+    if not owner.udp:send(item.data) then
+        if r then r.due = now + .25 end
+        return false
+    end
+    if r then
+        repair.sent(r, now)
+        if item.ping then ctx._last_heartbeat_time = now end
+    end
     if item.join then
         owner.pending, owner.dispatched = item.sequence, now
     elseif item.ping and owner.epoch ~= 0 then
@@ -71,8 +96,9 @@ function protocol.send_intent(ctx, owner, intent, meta)
     local sequence = ids.increment(ctx._sequence_id)
     if not sequence then return false, "sequence_unavailable" end
     local now = ctx._now()
+    local r = meta and meta.repair
     local ok, data = pcall(protocol.encode_game_packet, owner.codec, sequence, now,
-        intent, owner.room, owner.epoch)
+        intent, owner.room, owner.epoch, owner.ack_tick, r and r == owner.keyframe)
     if not ok or not data then return false, "encode_failed" end
 
     ctx._sequence_id = sequence
@@ -81,30 +107,48 @@ function protocol.send_intent(ctx, owner, intent, meta)
         owner.udp:send(data)
     else
         if intent.join then owner.latest = sequence end
-        protocol.deliver_encoded_packet(owner, data, now, {
+        if r then r.queued = sequence end
+        local accepted = protocol.deliver_encoded_packet(owner, data, now, {
+            repair = r, intent = intent, created = now,
             sequence = sequence, join = intent.join ~= nil, gameplay = gameplay,
             stall_stop = stall_stop,
             ping = intent.ping ~= nil, timestamp = math.floor(now * 1000),
             revision = gameplay and owner.revision, decision = intent.move and owner.decision,
             kind = intent.move and "move" or intent.action and "action",
         })
+        if r and not accepted then
+            r.queued, r.due = nil, now + .25
+        end
     end
     return true
+end
+
+function protocol.request(a, r, now)
+    if not repair.ready(r, now) or r.queued then return true end
+    return protocol.send_intent(a.ctx, a, repair.intent(a, r), {repair=r})
 end
 
 -- All scalar uint64 values have already crossed the checked codec adapter.
 -- A connected UDP socket filters the remote peer. The caller also supplies
 -- the owners that were eligible when this datagram entered the local queue.
 function protocol.decode_server_packet(codec, data)
+    if type(data) == "string" and not contract.framed("ServerPacket", data) then return end
     local ok, packet = pcall(codec.decode, "loci2d.ServerPacket", data)
     if not ok or not packet then return end
-    if packet.world_state then
-        local world = packet.world_state
-        if world.is_delta or (packet.sequence_id or 0) ~= (world.tick or 0) then return end
+    local payloads = 0
+    for _, key in ipairs({"world_state","world_state_fragment","obstacle_sync","pong","response"}) do
+        if packet[key] then payloads = payloads + 1 end
+    end
+    if payloads ~= 1 then return end
+    if (packet.world_state_fragment or packet.obstacle_sync) and #data > 1200 then return end
+    local world = packet.world_state or packet.world_state_fragment
+    if world then
+        if (packet.sequence_id or 0) ~= (world.tick or 0) then return end
         world.tick = world.tick or 0
         return packet
     end
-    if packet.world_state_fragment or (packet.ack_movement_sequence_id or 0) ~= 0 then return end
+    if (packet.ack_movement_sequence_id or 0) ~= 0 then return end
+    if packet.obstacle_sync then return packet end
     if packet.pong then
         if packet.sequence_id and packet.sequence_id == packet.pong.client_sequence_id then return packet end
         return
