@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability) · [WANC-02](#wanc-02-verdict-hierarchy)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability) · [WANC-02](#wanc-02-verdict-hierarchy) · [WANC-03](#wanc-03-experiment-candidate-and-execution-identity)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -808,7 +808,7 @@ The supervisor derives the required set from the approved stage, suite and confi
 | Criteria | Approved limits, sampling and recovery rules, methodology, runner, simulator, collector and evaluator versions and qualification references |
 | Population | Stable run and episode IDs, target populations, required controls, case mappings, conditional obligations and partition assignments |
 
-Record observed values alongside the intended values in results, leaving the frozen input unchanged. Check exact identity sets, multiplicities and dependencies. For example, 400 Full results with one repeated ID and another missing are incomplete. Keep separate attempt identities and all failures. No selective replacement or double counting. Determine completeness independently of worker status, even after worker loss or an interrupted upload.
+Separate the [three WANC-03 identities](#three-identities-in-one-manifest) within each manifest. Record observed values alongside the intended values in results, leaving the frozen input unchanged. Check exact identity sets, multiplicities and dependencies. For example, 400 Full results for one scenario with one repeated ID and another missing are incomplete. Keep separate attempt identities and all failures. No selective replacement or double counting. Determine completeness independently of worker status, even after worker loss or an interrupted upload.
 
 ### Suite artifacts and verdicts
 
@@ -903,7 +903,7 @@ These are planning estimates for one scenario at the minimum runtime matrix, inc
 |---|---|---|
 | 01 · Complete manifest | Derive obligations before discovery, match exact IDs and publish a verified successful suite. | WAN-05.2, WAN-05.7 |
 | 02 · Missing seed | Omit a required seed and detect the missing population even when all reported runs pass. | WAN-05.2, WAN-05.7 |
-| 03 · Equal count substitution | Replace one of 400 distinct Full results with a duplicate. Require `INVALID` despite the total. | WAN-05.2, WAN-05.7 |
+| 03 · Equal count substitution | Replace one of 400 distinct Full results for one scenario with a duplicate. Require `INVALID` despite the total. | WAN-05.2, WAN-05.7 |
 | 04 · Configuration drift | Change a frozen parameter after approval. Reject mismatched results and preserve the original manifest. | WAN-05.2, WAN-05.6 |
 | 05 · Four combinations | Demonstrate both descriptors on Lua 5.1 and LuaJIT in Smoke and Full with real round trips. | WAN-05.3, WAN-05.4 |
 | 06 · Silent fallback | Request text and observe binary fallback, then expose the reverse mismatch. Invalidate both. | WAN-05.3, WAN-05.7 |
@@ -924,7 +924,7 @@ These are planning estimates for one scenario at the minimum runtime matrix, inc
 | 21 · Generic workload | Include the second scenario with its approved parameters and independent obligations without Arena. | WAN-05.1, WAN-05.2 |
 | 22 · Extended impact | Exercise a loader change affecting additional combinations. Reject a minimum-only matrix when expansion is required. | WAN-05.2, WAN-05.4 |
 | 23 · Diagnostic overrun | Exceed a time target with complete evidence. Contrast an external timeout that truncates a required population. | WAN-05.7, WAN-05.8 |
-| 24 · Local and CI parity | Run the same manifest through both entry points. Compare identities, outcomes and evidence with separate execution provenance and costs. | WAN-05.1, WAN-05.5, WAN-05.8 |
+| 24 · Local and CI parity | Run the same frozen experiment and candidate through both entry points using separate execution manifests. Compare functional outcomes and evidence with distinct provenance and costs. | WAN-05.1, WAN-05.5, WAN-05.8 |
 
 ## WANC-01 Validation applicability
 
@@ -1232,3 +1232,150 @@ Follow [R-05 finalization](#r-05-evidence-integrity) and [WAN-05 suite publicati
 | 22 · Structural exclusion | Honor a justified frozen exclusion while enforcing its required negative checks. Reject late relabeling. | WANC-02.1, WANC-02.6 |
 | 23 · Different distribution | Substitute an unverified package after successful validation. Block promotion and retain the original evidence. | WANC-02.2, WANC-02.8 |
 | 24 · Independent reconstruction | Recompute all four scopes from the original records and manifest. Verify dimensions, causes, both summaries and all published decisions. | WANC-02.3, WANC-02.5, WANC-02.7, WANC-02.8 |
+
+## WANC-03 Experiment, candidate and execution identity
+
+**B.2, content identity alternative 2, configuration policy 2, canonicalization B, single manifest alternative 2, logical identity B and selective reproduction B.** A local replay can use different workers while preserving the experiment. A candidate fix can change the implementation under test while preserving the workload. Track these differences independently so a repeated attempt cannot substitute for another required observation.
+
+### Three identities in one manifest
+
+Use three sections in each immutable [WAN-05 manifest](#frozen-suite-manifest). Keep the format version and all required provenance. The same experimental contract can appear in several manifests. Freeze planned inputs before execution, including the candidate inventory and expected environment. Publish observed values and mismatches separately in the existing results. Verify both identity inputs and referenced content before relying on them.
+
+| Section and primary ID | Include | Keep separate |
+|---|---|---|
+| `experiment.experiment_id` | Versioned experimental contract, suite level, scenarios, reference physics, expected models, profiles, seeds, trace content and versions, clocks, simulation and replication rates, duration, warm-up, required masks, configuration matrix, WANC-01 classes, WANC-02 authority, criteria, tolerances, methodology, population definitions, logical obligations and required server reference | Candidate implementation, execution provenance, host, workers and wall time |
+| `candidate.candidate_id` | Functional SDK Lua files, distributed descriptors, functional dependencies, relevant native binaries, effective build inputs and functional package contents, with stable relative names and content identities | Branch, commit label, checkout location, archive name, incidental packaging times and execution details |
+| `execution.execution_id` | Fresh unique physical attempt ID, mode, selected obligations, sanitized local command or CI workflow and attempt, available repository, branch and commit provenance, planned platform, workers, partitions and references to prior executions | Results observed after freeze, including actual host, runtime, libraries, module origins, worker usage, timing, costs and resource observations, belong in execution results |
+
+Keep the identity of the actual archive and its publication provenance independently verifiable under [WAN-05 distribution rules](#evidence-reuse-and-distribution). Identical functional content can survive an editorial merge without proving that a new archive is safe to publish. Retain the exact QA tool versions and qualification references. Distinguish the required methodology from the particular tools used to execute it. Matching IDs alone never waive qualification or applicable acceptance gates.
+
+### Functional configurations
+
+Freeze a stable key for each required combination inside the experiment. Bind obligations to the applicable key. Selecting another existing row does not change the experiment. It never supplies evidence for the original row. Adding, deleting or changing a required row changes the experimental contract.
+
+| Configuration key | Required runtime | Selected descriptor |
+|---|---|---|
+| `lua51-proto` | Lua 5.1 | `.proto` |
+| `lua51-pb` | Lua 5.1 | `.pb` |
+| `luajit-proto` | LuaJIT | `.proto` |
+| `luajit-pb` | LuaJIT | `.pb` |
+
+| Difference | Treatment |
+|---|---|
+| Host name, working directory, worker count, partitioning or completion order | Operational provenance. Preserve isolation and check module origins regardless of path. |
+| CPU model | Record and check any declared constraints. |
+| Architecture or operating system | Check functional compatibility, numeric guarantees and distribution constraints. Never assume that x86_64 and ARM64 are interchangeable. |
+| Runtime version, JIT mode, numeric precision or descriptor selection | Functional requirements. Verify observed values against the approved configuration. |
+| Actual native library or functional dependency | Verify content against the candidate and requirements. A silently substituted dependency invalidates the proof. |
+
+A configuration key is local to the experiment. Include version and platform constraints in its definition even when the short label stays the same. Separate matrix membership, candidate contents and the values actually loaded. Reject a mismatch before crediting the obligation.
+
+### Canonical content identity
+
+Use the external Python QA tooling and an established SHA-256 library for the experiment and candidate content IDs. Define a versioned canonical UTF-8 JSON encoding for the two projections. Include the identity kind and encoding version. Exclude the ID being computed and any derived keys that would introduce a cycle. Freeze logical definitions first, then derive IDs and qualified references. Resolve file and trace references by content, with stable relative names where significant. A mutable label alone is insufficient.
+
+| Input | Canonical rule |
+|---|---|
+| Objects | Use unique keys in a defined stable order, fixed string escaping and no formatting whitespace. Reject duplicate keys before ordinary parsing can discard them. |
+| Arrays and sets | Preserve meaningful order, including commands and ordered trace events. Sort only declared unordered collections by stable unique keys and reject duplicate identities. |
+| Exact identifiers | Use canonical decimal strings for uint64 values. Preserve adjacent values beyond floating-point precision. |
+| Time and numbers | Use explicit units and exact integers or normalized rational values for experimental timing. Define numeric spelling by schema. Reject NaN and infinities. |
+| Missing values | Distinguish absence, explicit zero and any permitted null. Reject unknown fields that can affect meaning and unsupported format versions. |
+| Locations and sensitive values | Exclude machine-local absolute paths from functional identity. Never include credentials, raw tokens or secrets in identity inputs, logs or artifacts. |
+
+Pin canonicalization rules and versioned test vectors with expected bytes and IDs before acceptance. Check repeated processing in clean environments. For example, preserve 30 Hz and 60 Hz as exact intervals of 1/30 s and 1/60 s. Rounding every 30 Hz step to 33,333 µs loses 1,200 µs over 3,600 steps and can shift a deadline tie. Keep WAN-02 ordering and RF-02 precedence. This is a QA representation contract and adds no hashing or serialization dependency to the distributed game.
+
+### Logical obligations and selective execution
+
+Within an experiment identify an ordinary run by configuration key, scenario and model, WAN profile, seed, required mask, workload type and planned repetition. For a repair episode include its type and planned index in the dedicated trace. Identify a population by its frozen grouping dimensions and expected membership under WAN-04. Keep worker, host, start time, partition, attempt and completion order outside logical keys. A readable key such as `full/B/adverse/luajit-pb/mask3/seed-2071/run-01` is a label for the structured identity.
+
+Bind each observation to experiment, candidate, execution and logical obligation IDs. Preserve the origin, scope and causal references required by WAN-01. A new physical attempt always has a fresh execution ID. Use isolated execution roots so the same logical run ID never overwrites earlier files. Keep all four per-run and three suite artifacts. Never count two attempts at one obligation as two independent samples.
+
+| Mode | Selection and authority |
+|---|---|
+| `ACCEPTANCE` | Execute the full frozen set for the applicable stage. Only the supervisor can authorize promotion under WAN-05 and WANC-02. |
+| `REPRODUCTION` | Reference the original experiment, candidate, execution and selected run or episode IDs. Restore required initial state, trace prefix and causal context. Preserve the full original obligation set separately from the selected subset. |
+| `COMPARISON` | Run shared frozen obligations against distinct candidates, linking executions and reporting differences separately. For D5.1 compare only genuinely shared baseline capabilities and measurements. |
+
+Keep calibration separately designated with disjoint seeds and no blind acceptance credit. A reproduction or comparison may report a successful diagnostic outcome for its selection but cannot satisfy missing acceptance work, replace a failed attempt or modify prior verdicts. If a selected episode needs an earlier transition, replay enough of the original trace to restore it. If the context cannot be established, report insufficient proof. Changing required inputs creates another experiment. Keep candidate comparison linked to the original failure without treating the corrected candidate as the original one.
+
+### Equivalence matrix
+
+Each row describes a new attempt with a distinct execution ID. Compare equality only for the indicated experiment and functional candidate projections. An existing execution keeps its identity when reread.
+
+| Situation | Same experiment | Same candidate | Treatment |
+|---|---|---|---|
+| Identical retry | Yes | Yes | Reproduce with a new attempt. |
+| One worker instead of four | Yes | Yes | Compare controlled outcomes and costs separately. |
+| Compatible CI to local replay | Yes | Yes | Preserve original references and verify actual environment. |
+| Different worker completion order | Yes | Yes | Match logical IDs and causal order. |
+| Different frozen seed | No | Yes | New experiment. |
+| Different fault schedule | No | Yes | New experiment even with the same seed. |
+| Different acceptance threshold | No | Yes | Apply recalibration rules. |
+| Different scenario rate | No | Yes | Recheck feasibility and calibration. |
+| Functional SDK change | Yes | No | Compare separate candidates on shared obligations. |
+| Functional distributed dependency change | If the contract is unchanged | No | Revalidate affected combinations. |
+| Merge with equivalent functional content | Yes | Yes | Check provenance and reuse conditions. |
+| Editorial-only change | Yes | If verified | Revalidate affected distribution content. |
+| Another configuration in the frozen matrix | Yes | If the package is common | Distinct obligation. |
+| Selected reproduction | Same original reference | Verify contents | Diagnostic only. |
+| Change in experimental methodology | No | May be unchanged | New experiment. |
+| Insufficient identity evidence | Unknown | Unknown | Block reuse. Require fresh proof. |
+
+### Comparison guarantees
+
+Compare like obligations in compatible executions under the same controlled conditions. Apply exact comparisons to discrete outcomes and the declared numeric tolerances to physical values. A deliberate candidate comparison can reveal differences. Never demand indistinguishable results from different implementations as a condition of performing that comparison.
+
+| Observation | Required comparison |
+|---|---|
+| Logical obligation identities and frozen impairment schedules | Exact within the same experiment and selection |
+| Capability classification, controlled protocol IDs and reproducible decision order | Exact for the same controlled inputs and candidate |
+| Deadline precedence | Exact under the controlled clock |
+| Equivalent observation counts | Exact per logical scope and configuration |
+| Physical results | Within declared numeric tolerances at common instants |
+| Criteria and verdicts | Same criteria and limits for the experiment. Require equal verdicts for equivalent reproductions. |
+| Host processing time and process memory | Diagnostic differences permitted while all contractual resource ceilings remain mandatory |
+| Timestamps, paths, workers and execution metadata | May vary operationally. Preserve required experimental clocks and event order. |
+| Live UDP latency | Experimental observation. Enforce protocol and correlation separately without requiring identical real timing. |
+
+Compare functional records by meaning, independently of CSV or JSON formatting and execution provenance. Investigate functional divergence under verified equivalence. Apply [WANC-02 precedence](#precedence-and-dependencies) to distinguish proven behavior failures from inadequate evidence or incompatible environments. Do not silently discard divergent attempts.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WANC-03.1 · Separation | Distinguish experiment, candidate and unique physical execution in one manifest. Preserve provenance and immutable references. |
+| WANC-03.2 · Canonicalization | Version the exact canonical content rules, use an established SHA-256 library in QA and verify known vectors. |
+| WANC-03.3 · Environment | Bind obligations to a frozen functional matrix. Verify runtime, JIT mode, descriptors, native dependencies and relevant environment constraints. |
+| WANC-03.4 · Logical identity | Keep run, episode and population IDs stable across workers, ordering and retries. Count each planned obligation once. |
+| WANC-03.5 · Immutability | Freeze planned values before execution and record effective values in results. Reject post-start mutation. |
+| WANC-03.6 · Selection | Support linked reproductions and comparisons without replacing acceptance evidence. Keep calibration separate. |
+| WANC-03.7 · Equivalence | Compare logical meaning under exact, temporal, numerical and diagnostic rules at the appropriate scope. |
+| WANC-03.8 · Conservative reuse | Require sufficient identity, functional compatibility, qualification and distribution proof before any reuse. |
+
+### SDK review WANC-03 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Object key order | Reorder fields and whitespace. Preserve canonical bytes and both functional content IDs against known vectors. | WANC-03.1, WANC-03.2 |
+| 02 · Changed seed | Change one frozen seed. Require a different experiment with unchanged candidate contents. | WANC-03.1, WANC-03.2 |
+| 03 · Changed schedule | Alter a trace behind the same label and seed. Detect the changed content or reject a stale reference. | WANC-03.2, WANC-03.8 |
+| 04 · Criteria change | Vary a threshold and the methodology separately. Require a new experiment and apply change control. | WANC-03.1, WANC-03.8 |
+| 05 · Equivalent merge | Verify equal functional content under distinct commits. Preserve provenance and check distribution independently. | WANC-03.1, WANC-03.8 |
+| 06 · Lua change | Modify SDK behavior under the same workload. Change candidate ID and compare the shared obligations. | WANC-03.1, WANC-03.6 |
+| 07 · Descriptor change | Change a distributed descriptor. Detect new candidate content and distinguish selecting an existing matrix row. | WANC-03.2, WANC-03.3 |
+| 08 · Native library change | Replace a functional binary. Detect the candidate change or an unexpected loaded dependency. | WANC-03.3, WANC-03.8 |
+| 09 · Large identifiers | Keep adjacent uint64 values above double precision distinct through canonicalization, linkage and readback. | WANC-03.2 |
+| 10 · Absent and zero | Preserve absence, explicit zero and an allowed null as distinct inputs. | WANC-03.2 |
+| 11 · Ordering | Reorder a declared set without changing identity. Reversing ordered commands must change identity. | WANC-03.2, WANC-03.4 |
+| 12 · Invalid input | Reject nonfinite numbers, duplicate keys, ambiguous fields and unsupported encodings before acceptance. | WANC-03.2, WANC-03.5 |
+| 13 · One and four workers | Preserve the same obligations and functional outcomes under different partitions and execution IDs. | WANC-03.4, WANC-03.7 |
+| 14 · Local reproduction | Reproduce a CI case locally, verify the effective configuration and link both attempts without editing the original. | WANC-03.1, WANC-03.5, WANC-03.6 |
+| 15 · Completion order | Reverse worker completion order. Preserve logical membership, causal decisions and verdicts. | WANC-03.4, WANC-03.7 |
+| 16 · Identical retry | Repeat every input. Require fresh execution identity and isolated outputs without double counting. | WANC-03.1, WANC-03.4 |
+| 17 · Two candidates | Match one logical run across candidates and report differences without transferring acceptance credit. | WANC-03.4, WANC-03.6 |
+| 18 · Single episode | Restore the required trace prefix and reproduce one repair. Preserve the parent population and report missing context separately. | WANC-03.4, WANC-03.6 |
+| 19 · Selective substitution | Try to replace a failed result with a successful diagnostic replay. Block promotion and preserve both. | WANC-03.5, WANC-03.6 |
+| 20 · Wrong configuration | Execute the wrong runtime, JIT mode or descriptor. Reject incompatible proof despite equal labels. | WANC-03.3, WANC-03.8 |
+| 21 · Manifest mutation | Alter a frozen field after execution starts. Detect the mismatch against the original and reject affected evidence. | WANC-03.5, WANC-03.8 |
+| 22 · Diagnostic difference | Change host timing and paths while preserving controlled observations and limits. Allow equivalent functional results. | WANC-03.7 |
+| 23 · Functional divergence | Under equivalent conditions detect an altered decision, deadline tie or physical result beyond tolerance. Keep both outcomes. | WANC-03.3, WANC-03.7 |
+| 24 · Independent reconstruction | Recompute content IDs from frozen sources and verify execution uniqueness, obligation links, provenance and actual package. Block reuse on insufficient identity. | WANC-03.1, WANC-03.5, WANC-03.8 |

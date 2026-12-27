@@ -246,6 +246,8 @@ For [WAN-04](wan-validation-spec.md#episode-clocks-and-completion), distinguish 
 
 Apply [WANC-02 precedence](wan-validation-spec.md#precedence-and-dependencies) to each obligation. A healthy observer proving a missed mandatory request establishes a functional failure. Link the unavailable request delay to that cause. Lost evidence instead compromises integrity. Verify incident limits per episode, session identity and callbacks per run, and aggregate repair latency only in the authorized population.
 
+For [WANC-03](wan-validation-spec.md#functional-configurations), bind each session trace to the planned runtime, descriptor and mask. Verify the actual modules and negotiated behavior in every attempt. Keep logical QA identities separate from room, epoch, entity and request correlation. Reconstruct the transitions leading to a selected recovery with sanitized references. Never copy credentials into the manifest or evidence.
+
 A missing baseline triggers `request_keyframe = true` only when the corresponding feature is enabled. Share the D3.7 budgets across both sockets per SDK instance. Measure Lua heap separately from payload.
 
 | Requirement | Implementation boundary and evidence |
