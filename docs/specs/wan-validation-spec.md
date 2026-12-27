@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -42,7 +42,7 @@ Use the SDK reference scenario at 3 world units per tick and 30 Hz. Sample the E
 | Finite repair | Enforce 5 s per repair under D3.5–D3.6. Record fault injection, restored delivery, first detection, requests and completion or failure. Restoration of delivery cannot renew the deadline. |
 | Outcome | Require 100% full recovery in controlled recoverable cases. Exercise persistent loss separately and verify bounded failure. No unbounded queue or history growth. |
 
-**G5 · Execution levels.** Each row applies per runtime and configuration selected for the suite. Durations are simulated. Measure wall-clock cost separately for CI planning.
+**G5 · Execution levels.** Each row applies per runtime and configuration selected for the suite. Durations are simulated. Measure wall-clock cost separately for CI planning. Apply the [WAN-05 promotion matrix](#validation-stages-and-promotion-matrix) independently of G5 run counts.
 
 | Suite | Runs per profile | Duration per run | Runs across five profiles | Purpose |
 |---|---:|---:|---:|---|
@@ -364,7 +364,7 @@ Keep the [four R-05 artifacts](#r-05-evidence-integrity). Use the existing `even
 
 Correlate the two series through stable event identities and explicit ordering for ties. Do not infer cross-stream order from equal timestamps, file order or unrelated monotonic clocks. Reconcile independent producer counts and expected events before accepting ordinal continuity. Distinguish an observed missing action from a broken observer. Retain the original observations unchanged, without credentials, raw context, opaque revisions or arbitrary callback text.
 
-After R-05 finalization of both streams, recompute expectations and metrics externally. Publish `summary.md` and finally `results.json` with the evaluated result and causes. Check both reports against the independent reconstruction. The supervising runner must detect absent or inconsistent completion even when no verdict file can be written. Keep suite completeness separate from the result of any one run. Preserve failed attempts. No additional mandatory per-run file is introduced.
+After R-05 finalization of both streams, recompute expectations and metrics externally. Publish `summary.md` and finally `results.json` with the evaluated result and causes. Check both reports against the independent reconstruction. The supervising runner must detect absent or inconsistent completion even when no verdict file can be written. Keep suite completeness separate from the result of any one run. Preserve failed attempts. No additional mandatory per-run file is introduced. Reconcile completed runs and missing obligations in the [three suite files](#suite-artifacts-and-verdicts).
 
 ### Verdict matrix
 
@@ -764,3 +764,164 @@ Verify integrity and completeness first, then exercise, 100% required recovery a
 | 22 · Insufficient population | Check one below each minimum and at the boundary. Distinguish insufficient proof from a proven SDK violation. | WAN-04.4, WAN-04.7 |
 | 23 · Selective replacement | Substitute a successful extra ID for an omitted or failed episode. Detect the mismatch even with equal counts. | WAN-04.1, WAN-04.7, WAN-04.8 |
 | 24 · Independent configurations | Exercise both generic models. Verify separate raw populations, ranks, limits and results for every applicable profile, runtime and descriptor. | WAN-04.4, WAN-04.8 |
+
+## WAN-05 Execution and promotion
+
+**B.2, independent stages (alternative 2), promotion policy 2, frozen manifest B, content reuse policy B and suite artifacts B.** A green job or the correct total can hide an untested descriptor, a missing seed or a package built from different inputs. Run the same QA commands, configuration and decision rules locally and in automation. CI prepares environments, partitions work, gathers evidence and publishes the supervisor's decision. Keep the runner independent of GitHub Actions and Arena.
+
+### Validation stages and promotion matrix
+
+Preserve G5. Qualification covers WAN-01 evaluator controls and WAN-02 simulator qualification. Contracts include the existing suite, wire protocol, session, prediction and deterministic regressions. Integration covers live UDP with published v0.7.1, single-room and RoomManager. Distribution checks the extracted candidate outside the checkout with its real dependencies. K1–K8 remain separate obligations.
+
+| Validation | Code development | Implementation PR to develop | Release preparation | Promotion to main |
+|---|---|---|---|---|
+| Infrastructure qualification | On relevant changes, valid before use | Required | Required | Valid evidence |
+| Unit tests and contracts | Required | Required | Required | Valid evidence |
+| Smoke | Required in development CI | Required | Required | Valid evidence |
+| Full | On demand | Required before merge | Run or verify reusable evidence | Valid evidence |
+| Extended | On demand | According to impact | Required | Valid evidence |
+| Real UDP integration | On demand | Required | Required | Valid evidence |
+| K1–K8 | Applicable cases | All required | All required | Valid evidence |
+| Extracted package | On demand | Required | Required | Verified correspondence |
+
+Full may run when the PR is ready for final review. Recheck evidence after later changes. Documentation-only planning does not trigger implementation gates. Promotion requires evidence for the exact applicable candidate and a fresh correspondence check before publication. Keep calibration separate from blind acceptance. A qualifying calibration exercise cannot supply a blind result.
+
+| Runtime and descriptor | Smoke | Full | Extended minimum |
+|---|---|---|---|
+| Lua 5.1 with `.proto` | Required | Required | Required |
+| Lua 5.1 with `.pb` | Required | Required | When affected |
+| LuaJIT with `.proto` | Required | Required | When affected |
+| LuaJIT with `.pb` | Required | Required | Required |
+
+Include all additional Extended combinations affected by changes to loaders, runtimes, serialization, native dependencies or configuration-specific behavior. Freeze applicability and justification before execution. Use clean processes and verify the actual runtime, loaded modules, native `pb` library, descriptor identity and a real encode/decode exchange. Both descriptor paths need `pb`. The [current loader](../../loci/network/schema.lua#L126-L210) tries text first. Isolate the requested path from other candidates, stale files and module caches. The [baseline CI passes](../../.github/workflows/test.yml#L22-L41) before and after building `pb.so` cannot alone establish this matrix.
+
+### Frozen suite manifest
+
+The supervisor derives the required set from the approved stage, suite and configuration before discovery or execution. Freeze a complete manifest and assign each obligation a stable identity. Map contract cases to evidence explicitly. One execution can demonstrate multiple cases, but each required run, episode and control must be accounted for individually. Declare conditional cases and resolved exclusions with reasons. A missing test or unavailable dependency cannot narrow the manifest.
+
+| Manifest group | Required inputs and checks |
+|---|---|
+| Suite and provenance | Manifest ID and format version, suite ID, stage, repository, branch, candidate commit, workflow or local command and execution identity |
+| Content | SDK content identity, tested package identity and dependency identities, pinned server version and artifact identity |
+| Environment | Required runtime and version, selected descriptor and native library identity, allowed module origins and environment constraints |
+| Workload | Scenario, model, profile, seeds, link schedule identity and version, effective configuration and frozen clock inputs |
+| Criteria | Approved limits, sampling and recovery rules, methodology, runner, simulator, collector and evaluator versions and qualification references |
+| Population | Stable run and episode IDs, target populations, required controls, case mappings, conditional obligations and partition assignments |
+
+Record observed values alongside the intended values in results, leaving the frozen input unchanged. Check exact identity sets, multiplicities and dependencies. For example, 400 Full results with one repeated ID and another missing are incomplete. Keep separate attempt identities and all failures. No selective replacement or double counting. Determine completeness independently of worker status, even after worker loss or an interrupted upload.
+
+### Suite artifacts and verdicts
+
+Retain the [four R-05 artifacts](#r-05-evidence-integrity) in `runs/<run-id>/` for each completed run. Use three additional files at the suite root, outside per-run counts. Correlate run evidence, episode outcomes and individual attempts by stable identities. Keep prior attempts isolated from later ones. Compression or grouped transfer must preserve integrity and original files. Apply R-05 sanitization, exclusive output and verified publication throughout.
+
+| Suite file | Responsibility |
+|---|---|
+| `suite-manifest.json` | Frozen expected obligations, configuration, scope, provenance and candidate identity before execution |
+| `suite-results.json` | Actual environment, evidence references, identity reconciliation, missing and duplicate obligations, aggregates, qualification, outcomes, causes and final verdict |
+| `suite-summary.md` | Human-readable coverage, failures, exclusions, missing work, operating costs and promotion decision |
+
+Publish the verified summary before the final suite results. The caller must detect absent or inconsistent completion independently. Evaluate per-run criteria, WAN-04 population gates and all applicable stage obligations. Preserve every defect even when integrity fails. Only `PASS` authorizes the relevant promotion. Skipped jobs, allowed workflow errors and partial execution cannot substitute for the supervisor's evidence check.
+
+| Suite observation | Decision |
+|---|---|
+| All obligations met with complete, trustworthy evidence | `PASS` |
+| Proven mandatory regression with complete evidence | `FAIL` |
+| Required seed or episode missing | `INVALID` |
+| Duplicate substituted for a different obligation | `INVALID` |
+| Mandatory job skipped or required case silently omitted | `INVALID` |
+| Effective runtime differs from the frozen selection | `INVALID` |
+| Silent fallback to an unintended descriptor | `INVALID` |
+| Required dependency unavailable | `INVALID` |
+| Missing or failed evaluator or simulator qualification | `INVALID` for the dependent suite. Retain the qualification failure. |
+| External timeout leaves an incomplete population | `INVALID` |
+| Distribution differs without verified equivalence | Block promotion. Prior evidence cannot certify the changed package. |
+| Proven defect and incomplete mandatory evidence | `INVALID` and preserve the regression |
+| Diagnostic duration target exceeded with complete evidence | Report cost without automatic rejection |
+| Optional configuration legitimately excluded before execution | Record the reason without penalizing acceptance |
+
+### Evidence reuse and distribution
+
+Track both provenance and the identity of content relevant to each obligation. Compare actual inputs and retained evidence before reuse. A new commit alone neither establishes equivalence nor demonstrates a behavior change. Use conservative invalidation. Rerun the entire corresponding battery whenever the dependency boundary is uncertain. No automatic fine-grained impact analyzer is required.
+
+| Change | Required action |
+|---|---|
+| Merge preserving relevant content | Verify equivalence and bind the prior evidence to the new provenance. |
+| Editorial-only change | Reuse verified behavioral evidence where applicable. Recheck affected distribution content. |
+| SDK Lua code | Invalidate affected behavior checks and dependent evidence. |
+| Text or binary descriptor | Invalidate protocol, integration and affected dependent checks. |
+| Native source or binaries | Invalidate configurations depending on them. |
+| Simulator | Invalidate dependent runs and requalify the simulator. |
+| Evaluator | Requalify and reevaluate compatible immutable observations. Rerun when proof is inadequate. |
+| Scenarios or limits | Invalidate affected populations and follow R-06 recalibration and fresh acceptance rules. |
+| Reference server | Invalidate dependent integrations and references. |
+| Packaging | Revalidate the resulting package and its dependencies. |
+| Unknown dependency or incomplete identity | Require fresh execution. |
+
+The [distribution workflow](../../.github/workflows/release.yml#L201-L295) must publish the validated artifact or establish equivalence using a rule approved before testing. Check the actual archive contents, including Lua modules, both descriptors and native libraries. Link tested package, validated revision and release candidate. Block unverified substitutions, even with an identical version string. Verify distribution separately from behavioral reuse.
+
+### Parallel execution and calibration
+
+Partition the frozen set without gaps or overlap. Isolate processes, work directories, outputs, sockets, clocks, module state and link schedules. Compare sequential and parallel runs by identity, required observations and verdict, allowing documented diagnostic host timing differences. Keep the worker completion order independent of final ordering and statistical populations.
+
+| Initial parameter | Value | Treatment |
+|---|---|---|
+| Local sequential reference | 1 process | Baseline |
+| Experimental parallelism | 2 and 4 processes | Calibration |
+| Parallel CI configurations | Up to 4 initially | Calibration |
+| Concurrent runs per process | 1 | Isolation |
+| Smoke elapsed target | ≤ 5 min | Diagnostic |
+| Full elapsed target | ≤ 30 min | Diagnostic |
+| Extended elapsed target | ≤ 90 min | Diagnostic |
+| Omitted required episodes | 0 | Mandatory |
+| Duplicate substitutions | 0 | Mandatory |
+| Accepted results from incorrect configurations | 0 | Mandatory |
+
+Measure simulated duration, SDK processing, capture and I/O, external evaluation, peak memory per process, artifact volume, packaging and live UDP cost separately. Report host and concurrency settings. Benchmark before imposing operational deadlines. Never shorten a frozen population to meet a time target.
+
+| Suite | Reference ordinary runs | Simulated time | Primary episodes if all five profiles apply | Aggregate acceleration for ordinary runs at target |
+|---|---:|---:|---:|---:|
+| Smoke | 60 | 30 min | 120 | 6× |
+| Full | 400 | 800 min | 4,000 | 26.67× |
+| Extended minimum | 500 | 2,500 min | 5,000 | 27.78× |
+
+These are planning estimates for one scenario at the minimum runtime matrix, including two repair types. The acceleration column excludes repair and other additional work. Applying the entire same matrix to two scenarios would total 1,920 ordinary runs, 111 simulated hours and 18,240 primary episodes across all three levels. Freeze actual scenario coverage explicitly. Budget additional controls, qualification, compatibility, saturation, integration and packaging separately. The estimates do not establish measured CI capacity.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WAN-05.1 · Portability | Use the same runner, inputs and decisions locally and in CI without platform-specific acceptance logic. |
+| WAN-05.2 · Manifest | Freeze stable obligations, dependencies, populations, conditional coverage and exclusions before execution. |
+| WAN-05.3 · Environment | Verify effective runtime, descriptor, native dependencies, module origins, real wire exchange and package isolation. |
+| WAN-05.4 · Promotion | Apply the stage and runtime matrices. Preserve Full before implementation merge and Extended for release preparation. |
+| WAN-05.5 · Parallelism | Isolate workers and reconcile partitions against a sequential reference without altering frozen inputs. |
+| WAN-05.6 · Candidate | Verify content and provenance, conservatively invalidate evidence and bind the validated distribution to publication. |
+| WAN-05.7 · Consolidation | Reconcile identities and all attempts. Preserve four files per run and three per suite. Apply the suite verdict matrix. |
+| WAN-05.8 · Cost | Benchmark processing, memory, storage and observation costs separately from mandatory coverage and correctness. |
+
+### SDK review WAN-05 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Complete manifest | Derive obligations before discovery, match exact IDs and publish a verified successful suite. | WAN-05.2, WAN-05.7 |
+| 02 · Missing seed | Omit a required seed and detect the missing population even when all reported runs pass. | WAN-05.2, WAN-05.7 |
+| 03 · Equal count substitution | Replace one of 400 distinct Full results with a duplicate. Require `INVALID` despite the total. | WAN-05.2, WAN-05.7 |
+| 04 · Configuration drift | Change a frozen parameter after approval. Reject mismatched results and preserve the original manifest. | WAN-05.2, WAN-05.6 |
+| 05 · Four combinations | Demonstrate both descriptors on Lua 5.1 and LuaJIT in Smoke and Full with real round trips. | WAN-05.3, WAN-05.4 |
+| 06 · Silent fallback | Request text and observe binary fallback, then expose the reverse mismatch. Invalidate both. | WAN-05.3, WAN-05.7 |
+| 07 · Missing native library | Remove required `pb`. A skipped wire test cannot count as successful descriptor coverage. | WAN-05.3 |
+| 08 · Foreign schema | Place a stale descriptor outside the extracted package. Verify isolation and reject unintended module origins. | WAN-05.3, WAN-05.6 |
+| 09 · Parallel parity | Compare one, two and four workers on frozen inputs. Preserve required outcomes and report costs independently. | WAN-05.5, WAN-05.8 |
+| 10 · Worker isolation | Detect interference across sockets, global state, clocks, directories or schedules. | WAN-05.5 |
+| 11 · Interrupted worker | Stop one worker before completion. Detect missing evidence even if the workflow tolerates its exit. | WAN-05.5, WAN-05.7 |
+| 12 · Incomplete partition | Omit a partition or assign duplicate work. Reconcile against expected IDs before approval. | WAN-05.2, WAN-05.5 |
+| 13 · One regression | With complete evidence, retain a single required failure among passing runs and fail the suite. | WAN-05.4, WAN-05.7 |
+| 14 · Partial evidence | Truncate a required file or omit suite completion. Invalidate the suite and retain observed defects. | WAN-05.7 |
+| 15 · Selective retry | Attempt to replace a failed attempt with a later success. Keep both identities and block selective acceptance. | WAN-05.2, WAN-05.7 |
+| 16 · Unqualified infrastructure | Fail evaluator and simulator qualification separately. Reject dependent acceptance in each case. | WAN-05.4, WAN-05.7 |
+| 17 · Equivalent merge | Verify identical relevant content under a different commit and preserve both provenance records. | WAN-05.6 |
+| 18 · Code after Full | Change candidate behavior after approval. Require fresh affected evidence before merge. | WAN-05.4, WAN-05.6 |
+| 19 · Native dependency change | Replace a native binary. Invalidate dependent combinations and verify newly required Extended coverage. | WAN-05.3, WAN-05.6 |
+| 20 · Distribution mismatch | Substitute an unverified archive under the same version. Prevent publication. | WAN-05.4, WAN-05.6 |
+| 21 · Generic workload | Include the second scenario with its approved parameters and independent obligations without Arena. | WAN-05.1, WAN-05.2 |
+| 22 · Extended impact | Exercise a loader change affecting additional combinations. Reject a minimum-only matrix when expansion is required. | WAN-05.2, WAN-05.4 |
+| 23 · Diagnostic overrun | Exceed a time target with complete evidence. Contrast an external timeout that truncates a required population. | WAN-05.7, WAN-05.8 |
+| 24 · Local and CI parity | Run the same manifest through both entry points. Compare identities, outcomes and evidence with separate execution provenance and costs. | WAN-05.1, WAN-05.5, WAN-05.8 |
