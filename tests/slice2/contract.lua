@@ -538,17 +538,66 @@ assert(loci._candidate.token == "" and loci._candidate.operation == "initial")
 loci.set_session_token(nil)
 loci.disconnect()
 
--- P2-03: cross-socket SCOPED_NAME transfer sends no spurious DisconnectIntent.
+-- P1-04 / P2-03: cross-socket SCOPED_NAME transfer preserves identity, clears
+-- needs_floor on proven epoch change, reaches READY, emits on_reconnected once,
+-- and sends no spurious DisconnectIntent.
 a = accept(start({host="127.0.0.1", compatibility="legacy"}), 7, 9, 0, secret)
 assert(a.profile == "SCOPED_NAME")
 apply(a, 1, {player(4)})
 assert(a.id == 4)
-local before_transfer = #wire
+local before_transfer, restored_before = #wire, #restored
 b = start({host="localhost", room_id=7, session_token=secret, compatibility="legacy"})
-accept(b, 7, 11, 0, secret, "resumed")
+a = accept(b, 7, 11, 0, secret, "resumed")
+assert(a.id == 4 and not a.needs_floor)
 for i = before_transfer + 1, #wire do
     assert(not wire[i].packet.intent.disconnect, "spurious disconnect on SCOPED_NAME transfer")
 end
+apply(a, 1, {player(4, "Renamed"), player(99, "Twin")})
+assert(loci.get_my_entity().id == 4 and loci.get_my_entity():is_player() and a.state == "READY")
+assert(#restored == restored_before + 1 and restored[#restored][1] == 4)
+loci.disconnect()
+
+-- Negative control: LEGACY_UNSCOPED cross-socket cannot prove an epoch change.
+a = accept(start({host="127.0.0.1", compatibility="legacy"}), 0, 0, 0, secret)
+assert(a.profile == "LEGACY_UNSCOPED")
+apply(a, 1, {player(4)})
+local before_legacy_transfer = #wire
+b = start({host="localhost", session_token=secret, compatibility="legacy"})
+accept(b, 0, 0, 0, secret, "resumed")
+check_failure("sequence_unavailable", "movement", false, "explicit_resume")
+for i = before_legacy_transfer + 1, #wire do
+    assert(not wire[i].packet.intent.disconnect, "spurious disconnect on LEGACY_UNSCOPED transfer")
+end
+loci.disconnect()
+
+-- P2-04: no_default_values updates NPC -> PLAYER when enum 0 is omitted on wire.
+b = start()
+b.codec = nd_codec
+a = accept(b, 1, 1, 4, secret)
+deliver(a, world(a, 1, {{id=4, name="Twin", entity_type="NPC", properties={{key="hp", value="83"}}}}))
+assert(not loci.get_my_entity() and loci.entities[4]:is_npc())
+deliver(a, world(a, 2, {{id=4, name="Twin", entity_type="PLAYER", properties={{key="hp", value="83"}}}}))
+assert(loci.get_my_entity().id == 4 and loci.get_my_entity():is_player() and a.state == "READY")
+
+-- P2-05: no_default_values handles omitted empty keys/values and rejects invalid keys atomically.
+local p205 = world(a, 3, {
+    {id=4, name="Twin", entity_type="PLAYER", properties={{key="", value="empty_key"}, {key="empty_val", value=""}}},
+})
+p205.world_state.obstacles = {{id=0, blueprint="zero_wall", properties={{key="", value="obs_empty"}}}}
+p205.world_state.globals = {{key="", value="glob_empty"}, {key="blank", value=""}}
+deliver(a, p205)
+assert(loci.entities[4].properties[""] == "empty_key" and loci.entities[4].properties["empty_val"] == "")
+assert(loci.obstacles[0].properties[""] == "obs_empty")
+assert(loci.globals[""] == "glob_empty" and loci.globals["blank"] == "")
+assert(loci._last_state_tick == 3)
+local p205_stat_tick = loci.network_stats.last_server_tick
+local p205_stat_pkts = loci.network_stats.total_packets_received
+loci._handle_world_state({tick=120, entities={{id=4, name="Twin", entity_type="PLAYER", properties={{key=123, value="x"}}}}})
+loci._handle_world_state({tick=121, entities={{id=4, name="Twin", entity_type="PLAYER"}}, obstacles={{id=0, properties={{key=123, value="x"}}}}})
+loci._handle_world_state({tick=122, entities={{id=4, name="Twin", entity_type="PLAYER"}}, globals={{key=123, value="x"}}})
+assert(loci.network_stats.last_server_tick == p205_stat_tick)
+assert(loci.network_stats.total_packets_received == p205_stat_pkts)
+assert(loci._last_state_tick == 3)
 loci.disconnect()
 
 -- P2-02: network modules load cleanly via loadfile without modname.
@@ -557,4 +606,4 @@ for _, path in ipairs({"loci/network/session.lua", "loci/network/protocol.lua", 
 end
 
 assert(live == 0 and opened == closed)
-print("PASS Slice 2 review regressions (P1-01..P1-03, P2-01..P2-03)")
+print("PASS Slice 2 review regressions (P1-01..P1-04, P2-01..P2-05)")

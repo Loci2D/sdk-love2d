@@ -366,18 +366,34 @@ local function sorted_ids(map)
     return keys
 end
 
+local function validate_properties(props)
+    for _, prop in ipairs(props or {}) do
+        if type(prop) ~= "table" then return false end
+        if prop.key ~= nil and type(prop.key) ~= "string" then return false end
+    end
+    return true
+end
+
 local function validate_world(state)
+    if not validate_properties(state.globals) then return false end
     local seen_entities = {}
     for _, raw in ipairs(state.entities or {}) do
+        if type(raw) ~= "table" then return false end
         local id = ids.normalize(raw.id)
         if not id or id == 0 or seen_entities[id] then return false end
+        if not validate_properties(raw.properties) then return false end
         seen_entities[id] = true
     end
     local seen_obstacles = {}
     for _, raw_obs in ipairs(state.obstacles or {}) do
+        if type(raw_obs) ~= "table" then return false end
         local obs_id = ids.normalize(raw_obs.id or 0)
         if not obs_id or seen_obstacles[obs_id] then return false end
+        if not validate_properties(raw_obs.properties) then return false end
         seen_obstacles[obs_id] = true
+    end
+    for _, act in ipairs(state.actions or {}) do
+        if type(act) ~= "table" then return false end
     end
     return true
 end
@@ -454,7 +470,9 @@ function loci._handle_world_state(state, ack)
     loci.globals = {}
     if state.globals then
         for _, prop in ipairs(state.globals) do
-            loci.globals[prop.key] = entity_mod.cast_property_value(prop.value)
+            local key = prop.key == nil and "" or prop.key
+            local val = prop.value == nil and "" or prop.value
+            loci.globals[key] = entity_mod.cast_property_value(val)
         end
         -- Auto-detect server tick rate if published in globals
         local pub_rate = tonumber(loci.globals["tick_rate"] or loci.globals["server_tick_rate"])
@@ -514,8 +532,8 @@ function loci._handle_world_state(state, ack)
                     ent.name = name
                     ent.blueprint = name
                 end
-                if raw_ent.entity_type ~= nil then
-                    ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type) or "unknown"
+                if not state.is_delta or raw_ent.entity_type ~= nil then
+                    ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type or 0) or "unknown"
                 end
             end
 
@@ -642,7 +660,7 @@ function loci._handle_world_state(state, ack)
             end
             local ent = loci.entities[ids.normalize(act.entity_id)]
             if ent and loci.on_action_cast then
-                queue(loci.on_action_cast, ent, act.ability_id, dir_x, dir_y)
+                queue(loci.on_action_cast, ent, act.ability_id or 0, dir_x, dir_y)
             end
         end
     end

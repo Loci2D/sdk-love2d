@@ -162,9 +162,18 @@ end
 local function promote(ctx, b, response, profile)
     local old, known = ctx._active, b.known
     local resumed = response.status == "resumed"
-    local token, epoch = response.session_token, response.session_epoch or 0
+    local room, epoch = response.room_id or 0, response.session_epoch or 0
+    local token = response.session_token
     local id = (response.entity_id or 0) ~= 0 and response.entity_id or nil
     local continuity = resumed and token == b.token
+    local transferred = old and old.udp ~= b.udp and continuity
+        and old.profile == profile and old.token == token and old.room == room
+        and (not id or not old.id or old.id == id)
+    -- Cross-socket transfer on a scoped profile proves a fresh epoch reset;
+    -- unscoped bindings cannot prove an epoch change from a socket change alone.
+    if not known and transferred and epoch ~= 0 and old.epoch ~= 0 and epoch ~= old.epoch then
+        known = old
+    end
     if known then
         -- A new admission cannot inherit a live epoch. A confirmed resume
         -- cannot change an authoritative ID or downgrade its pinned profile.
@@ -179,7 +188,7 @@ local function promote(ctx, b, response, profile)
     local a = {
         state = "AWAITING_STATE", operation = b.operation, profile = profile,
         host = b.host, port = b.port, name = b.name, path = b.path, token = token,
-        room = response.room_id or 0, epoch = epoch, id = id,
+        room = room, epoch = epoch, id = id,
         udp = b.udp, codec = b.codec, netcode = ctx.netcode,
         inbound = {}, outbound = {}, sent = same and known.sent or {},
         notify = b.operation == "auto_reconnect" or continuity,
@@ -199,9 +208,6 @@ local function promote(ctx, b, response, profile)
     ctx._last_packet_received_time = ctx._now()
     ctx._last_heartbeat_time = ctx._last_packet_received_time
     if old and old.udp ~= a.udp then
-        local transferred = continuity and old.profile == profile
-            and old.token == token and old.room == a.room
-            and (not id or not old.id or old.id == id)
         if not transferred then disconnect(ctx, old, "replaced") end
         release(ctx, old)
     end
