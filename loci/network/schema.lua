@@ -200,7 +200,7 @@ local function build(base_path, defaults)
 end
 
 -- Schema requirements are identical for strict and explicit legacy peers.
-function schema_module.load(base_path, compatibility, defaults)
+function schema_module.prepare(base_path, compatibility, defaults)
     if not pb or not pb.state then return false, nil, "native pb.state required" end
     if base_path ~= nil and type(base_path) ~= "string" then
         return false, nil, "invalid base_path"
@@ -210,8 +210,19 @@ function schema_module.load(base_path, compatibility, defaults)
     end
     local ok, candidate = pcall(isolated, nil, build, base_path, defaults or "use_default_values")
     if not ok then return false, nil, candidate end
-    active = candidate
-    return true, active, active.parser
+    return true, candidate, candidate.parser
+end
+
+-- Admission keeps the prepared codec on its owner until promotion. Standalone
+-- callers of load() retain their original select-and-publish behavior.
+function schema_module.activate(codec)
+    active = codec
+end
+
+function schema_module.load(...)
+    local ok, codec, detail = schema_module.prepare(...)
+    if ok then schema_module.activate(codec) end
+    return ok, codec, detail
 end
 
 function schema_module.get_pb()

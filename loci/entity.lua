@@ -64,7 +64,7 @@ Entity.__index = function(t, k)
 end
 
 function Entity:is_local_player()
-    return loci_ctx ~= nil and self.id == loci_ctx.my_entity_id
+    return loci_ctx ~= nil and self.id == loci_ctx.my_entity_id and loci_ctx.entities[self.id] == self
 end
 
 function Entity:is_projectile()
@@ -222,28 +222,29 @@ function entity_module.sync_properties(owner, raw_props, is_new, on_changed)
     local seen = {}
     if raw_props then
         for _, prop in ipairs(raw_props) do
-            seen[prop.key] = true
-            local casted_val = entity_module.cast_property_value(prop.value)
-            local old_val = owner.properties[prop.key]
+            local key = prop.key == nil and "" or prop.key
+            local val = prop.value == nil and "" or prop.value
+            seen[key] = true
+            local casted_val = entity_module.cast_property_value(val)
+            local old_val = owner.properties[key]
             if old_val ~= casted_val then
-                owner.properties[prop.key] = casted_val
+                owner.properties[key] = casted_val
                 if not is_new and on_changed then
-                    on_changed(owner, prop.key, old_val, casted_val)
+                    on_changed(owner, key, old_val, casted_val)
                 end
             end
         end
     end
 
     local to_remove = {}
-    for k, old_val in pairs(owner.properties) do
+    for k in pairs(owner.properties) do
         if not seen[k] then
             table.insert(to_remove, k)
-            if not is_new and on_changed then
-                on_changed(owner, k, old_val, nil)
-            end
         end
     end
+    table.sort(to_remove)
     for _, k in ipairs(to_remove) do
+        if not is_new and on_changed then on_changed(owner, k, owner.properties[k], nil) end
         owner.properties[k] = nil
     end
 end

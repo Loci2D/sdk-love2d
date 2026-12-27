@@ -164,7 +164,7 @@ local sent, opened, closed, callbacks = {}, 0, 0, 0
 transport.create_udp = function()
     opened = opened + 1
     return {
-        send = function(_, bytes) sent[#sent+1] = bytes end,
+        send = function(_, bytes) sent[#sent+1] = bytes return #bytes end,
         close = function() closed = closed + 1 end,
     }
 end
@@ -175,10 +175,19 @@ assert(not loci.connect("localhost", 1, "bad", nil, nil, "discard"))
 assert(not loci.get_session_token() and opened == 0 and #sent == 0)
 write(path, original)
 assert(loci.connect("localhost", 1, "A", dir, 30, "retained"))
+local function confirm(status)
+    local b = assert(loci._candidate)
+    local seq = assert(b.pending)
+    loci._dispatch_raw_packet(b.codec.encode(server, {sequence_id=seq, room_id=1, session_epoch=1,
+        response={sequence_id=seq, room_id=1, session_epoch=1, status=status, entity_id=second,
+            session_token="retained"}}), b.udp)
+    assert(loci._active and not loci._candidate)
+end
+confirm("joined")
 codec = schema.get_pb()
 local join = codec.decode(game, sent[1]).intent.join
 assert(join.client_capabilities == 0 and join.schema_version == 1)
-local udp, entities = loci._udp, loci.entities
+local udp, entities = loci._active.udp, loci.entities
 local good = codec.encode(response, {entity_id = max})
 for _, fault in ipairs({"stale", "broken", "number", "name", "type", "cardinality",
     "identity", "payload", "intent", "fragment", "pong", "recovery", "enum"}) do
@@ -188,7 +197,7 @@ for _, fault in ipairs({"stale", "broken", "number", "name", "type", "cardinalit
         assert(not schema.load(dir, policy), fault)
     end
     assert(not loci.resume("localhost", 2, "B", "discard", dir, 60))
-    assert(loci._udp == udp and loci.entities == entities and loci._schema_loaded)
+    assert(loci._active.udp == udp and loci.entities == entities and loci._active.codec == codec)
     assert(loci.get_session_token() == "retained" and loci.server_tick_rate == 30)
     assert(opened == 1 and closed == 0 and #sent == 1 and callbacks == 0)
     assert(schema.get_pb() == codec and codec.decode(response, good).entity_id == max)
@@ -202,7 +211,8 @@ for _, bad_path in ipairs({false, 123, {}}) do
     assert(not ok and err == "invalid base_path")
 end
 assert(loci.resume("localhost", 1, "A", "retained", dir))
-assert(opened == 2 and closed == 1 and #sent == 2)
+assert(opened == 1 and closed == 0 and #sent == 2)
+confirm("resumed")
 codec = schema.get_pb()
 print("PASS SL-05 stale/malformed + 10 structural faults, strict/legacy, retry and D4.2 isolation")
 
@@ -232,9 +242,9 @@ loci._send_intent({ping={}})
 loci._send_intent({ping={}})
 assert(codec.decode(game, sent[3]).sequence_id == first and codec.decode(game, sent[4]).sequence_id == second)
 loci._dispatch_raw_packet(codec.encode(server, {response={sequence_id=second}}))
-assert(loci._inflight_intents[first] and not loci._inflight_intents[second])
+assert(loci._sequence_id == second and loci.get_ping() == 0)
 loci._sequence_id = max
-assert(protocol.send_intent(loci, schema, {ping={}}) == false and #sent == 4 and loci._sequence_id == max)
+assert(protocol.send_intent(loci, loci._active, {ping={}}) == false and #sent == 4 and loci._sequence_id == max)
 
 local spawned, removed, action = {}, {}, nil
 loci.on_entity_spawned = function(e) spawned[e.id] = e end
@@ -248,7 +258,7 @@ local world = {
 }
 assert(roundtrip(server, {world_state=world}).world_state.baseline_tick == world.baseline_tick)
 local function dispatch()
-    loci._dispatch_raw_packet(codec.encode(server, {world_state=world}))
+    loci._dispatch_raw_packet(codec.encode(server, {sequence_id=world.tick, room_id=1, session_epoch=1, world_state=world}))
 end
 dispatch()
 assert(world.entities[1].id == third and world.tick == first)

@@ -39,6 +39,23 @@ Os dois formatos exigem o módulo nativo `pb`. O SDK procura primeiro `game_pack
 
 IDs de entidades e obstáculos, chaves de callbacks e ticks de snapshots são números até `9007199254740991` e strings decimais canônicas acima desse limite até `18446744073709551615`. Preserve essas chaves. Converter uma string grande com `tonumber` pode fazer dois IDs diferentes parecerem iguais.
 
+## Admissão e migração
+
+`connect(host, port, player_name, base_path, tick_rate, session_token)` e `resume(host, port, player_name, session_token, base_path, tick_rate)` mantêm a ordem dos argumentos. Tanto `connect_with` quanto `resume_with` aceitam os mesmos campos nomeados, inclusive `base_path`, `tick_rate` e `session_token` opcionais.
+
+```lua
+local ok, code = loci.connect_with({
+    host = "127.0.0.1", port = 8080, player_name = "Twin",
+    room_id = 0, access_token = invite, compatibility = "strict"
+})
+```
+
+O retorno `true` indica que a operação começou localmente. Durante uma substituição, a sessão anterior continua jogável até a confirmação. Depois, o jogador fica indisponível até um estado completo conter o PLAYER atribuído. Consulte `get_my_entity()` para verificar a prontidão. Trate falhas terminais em `on_connection_failed(code, reason, context)`. Consulte os campos `operation`, `phase`, `session_retained` e `retrying` de `context`. Falhas locais retornam `false, code` de forma síncrona. O LÖVE fornece o relógio monotônico. Nos testes sem LÖVE, injete uma fonte em segundos com `loci._clock = require("loci.clock").new(source)` antes da conexão.
+
+A sala 0 seleciona a sala padrão do servidor. Guarde `get_session_token()` junto com host, porta e sala confirmada por `get_room_id()`, que retorna nil se a sala for desconhecida. `resume` pode reutilizar a credencial ativa nesse destino. `set_session_token(token)` reserva uma credencial para a próxima chamada explícita e nil limpa essa reserva. O getter prioriza a credencial ativa. Mantenha o convite (`access_token`) separado.
+
+O padrão exige a identidade da v0.7.1. Para servidores antigos, selecione `compatibility = "legacy"` antes da conexão. Na ausência de ID, apenas um PLAYER com nome exatamente igual pode assumir a identidade local. Homônimos geram erro. Sem sala e época, o reúso de endereço permanece ambíguo. Esta etapa usa máscara 0. Retomadas com escopo e sem histórico confiável de sequência aguardam o suporte a Pong no Slice 3. Sem escopo, uma retomada incerta falha com `sequence_unavailable`. As instruções de teste de contrato e UDP ficam em `tests/slice2/README.md` no repositório.
+
 ---
 
 ## Pré-requisitos

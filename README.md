@@ -39,6 +39,23 @@ Both descriptor paths require the native `pb` module. The SDK looks for `game_pa
 
 Entity and obstacle IDs, callback keys and snapshot ticks are numbers through `9007199254740991` and canonical decimal strings above that through `18446744073709551615`. Keep these keys intact. Converting a large string with `tonumber` can merge two different IDs.
 
+## Admission and migration
+
+`connect(host, port, player_name, base_path, tick_rate, session_token)` and `resume(host, port, player_name, session_token, base_path, tick_rate)` keep their argument order. Both `connect_with` and `resume_with` accept the same named fields, including optional `base_path`, `tick_rate` and `session_token`.
+
+```lua
+local ok, code = loci.connect_with({
+    host = "127.0.0.1", port = 8080, player_name = "Twin",
+    room_id = 0, access_token = invite, compatibility = "strict"
+})
+```
+
+A return of `true` means local startup succeeded. A replacement keeps the previous session playable until confirmation, then hides the player until a full state contains the assigned PLAYER. Check `get_my_entity()` for readiness. Handle terminal failures through `on_connection_failed(code, reason, context)`. Inspect `context.operation`, `phase`, `session_retained` and `retrying`. A local failure returns `false, code` synchronously. LÖVE provides the monotonic clock. Headless tests inject seconds through `loci._clock = require("loci.clock").new(source)` before connecting.
+
+Room 0 selects the server default. Store `get_session_token()` only with its host, port and confirmed `get_room_id()`. The room is nil when unknown. `resume` can reuse the active credential at that destination. `set_session_token(token)` stages a token for the next explicit call, and nil clears staging. The getter prefers the active token. Keep the invite (`access_token`) separate.
+
+The default requires v0.7.1 identity. For older peers select `compatibility = "legacy"` before connecting. A missing ID then permits one exact PLAYER name match. Multiple matches fail. Without room and epoch, address reuse remains ambiguous. This intermediate build uses mask 0. Scoped resumes without reliable sequence history wait for Pong support in Slice 3. Uncertain unscoped resumes fail with `sequence_unavailable`. The source checkout includes contract and UDP instructions in `tests/slice2/README.md`.
+
 ---
 
 ## Prerequisites

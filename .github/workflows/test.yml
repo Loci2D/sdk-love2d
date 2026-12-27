@@ -44,3 +44,6 @@ jobs:
         run: |
           LUA_CPATH='./lib/?.so;;' luajit test_sdk.lua
           bash tests/slice1/run.sh
+
+      - name: Slice 2 admission and ownership (applicable K1–K7, both runtimes and descriptors)
+        run: bash tests/slice2/run.sh

@@ -1,9 +1,7 @@
 -- ============================================================================
--- Loci2D - Love2D Client SDK Facade (Phase 6.5.3 / ADR 0001 & ADR 0002)
+-- Loci2D - Love2D Client SDK Facade (ADR 0001–0005)
 -- High-level abstraction layer over UDP sockets, Protobuf, and Netcode.
 -- ============================================================================
-
-local socket = require("socket")
 
 -- Dynamic submodule loading with package prefix preservation
 local modname = ... or "loci"
@@ -12,9 +10,9 @@ local prefix = (modname:match("^(.-)init$") or (modname .. ".")):gsub("%.+$", ".
 local ids = require(prefix .. "uint64")
 local entity_mod = require(prefix .. "entity")
 local obstacle_mod = require(prefix .. "obstacle")
-local schema_mod = require(prefix .. "network.schema")
+local clock = require(prefix .. "clock")
 local protocol_mod = require(prefix .. "network.protocol")
-local transport_mod = require(prefix .. "network.transport")
+local session = require(prefix .. "network.session")
 local buffer_mod = require(prefix .. "netcode.buffer")
 local interp_mod = require(prefix .. "netcode.interpolation")
 local pred_mod = require(prefix .. "netcode.prediction")
@@ -76,15 +74,13 @@ local loci = {
     on_match_state_changed = function(state, winner) end,
     on_action_cast = function(entity, ability_id, dir_x, dir_y) end,
     on_intent_rejected = function(reason) end,
-    on_connection_lost = function(reason) end,
+    on_connection_lost = function(reason, context) end,
+    on_connection_failed = function(code, reason, context) end,
     on_reconnected = function(entity_id) end,
 
     -- Internal
-    _udp = nil,
-    _schema_loaded = false,
     _sequence_id = 0,
     _last_heartbeat_time = 0,
-    _last_join_attempt_time = 0,
     _last_move_sent_time = nil,
     _last_stop_send_time = 0,
     _stop_redundancy_remaining = 0,
@@ -94,12 +90,6 @@ local loci = {
     _last_state_timestamp = nil,
     _last_state_received_time = nil,
     _last_packet_received_time = nil,
-    _is_reconnecting = false,
-    _delayed_packet_queue = {},
-    _delayed_outbound_queue = {},
-    _player_name = nil,
-    _session_token = nil,
-    _base_path = nil,
     _entities_list_cache = nil,
     _obstacles_list_cache = nil,
     _public_obstacles_list = nil,
@@ -108,14 +98,23 @@ local loci = {
     _prediction_handler = nil,
     _active_move_dx = 0,
     _active_move_dy = 0,
-    _inflight_intents = {},
 }
 
 -- Bind context so Entity and Obstacle metatables can inspect loci state
 entity_mod.bind_context(loci)
 obstacle_mod.bind_context(loci)
 
-local function reset_session_state()
+function loci._now()
+    if loci._mock_time then return loci._mock_time end
+    if not loci._clock then loci._clock = clock.new() end
+    return loci._clock()
+end
+
+function loci._reset_world()
+    loci.my_entity_id = nil
+    loci.entities, loci.globals = {}, {}
+    loci._entities_list_cache = nil
+    loci.match_state, loci.match_winner = "running", ""
     loci.obstacles = {}
     loci._obstacles_list_cache = nil
     loci._snapshot_buffer = {}
@@ -130,12 +129,7 @@ local function reset_session_state()
     loci._last_state_timestamp = nil
     loci._last_state_received_time = nil
     loci._last_packet_received_time = nil
-    loci._is_reconnecting = false
-    loci._delayed_packet_queue = {}
-    loci._delayed_outbound_queue = {}
     loci._last_heartbeat_time = 0
-    loci._last_join_attempt_time = 0
-    loci._inflight_intents = {}
 end
 
 function loci.get_server_tick_rate()
@@ -158,80 +152,48 @@ function loci.get_snapshot_buffer()
 end
 
 function loci.get_session_token()
-    return loci._session_token
+    return loci._active and loci._active.token or loci._staged_token
 end
 
 function loci.set_session_token(token)
-    if token and token ~= "" then
-        loci._session_token = token
-    else
-        loci._session_token = nil
-    end
-end
-
-function loci._send_join_intent()
-    local join_payload = {
-        player_name = loci._player_name,
-        schema_version = loci.SCHEMA_VERSION,
-    }
-    if loci._session_token and loci._session_token ~= "" then
-        join_payload.session_token = loci._session_token
-    end
-    loci._send_intent({ join = join_payload })
-end
-
-function loci.connect(host, port, player_name, base_path, tick_rate, session_token)
-    -- A local schema error must not change credentials, socket or live state.
-    if not schema_mod.load(base_path or loci._base_path) then
-        return false, "invalid_local_schema"
-    end
-    loci._schema_loaded = true
-    reset_session_state()
-    loci.my_entity_id = nil
-    loci.entities = {}
-    loci._entities_list_cache = nil
-
-    if session_token and session_token ~= "" then
-        loci._session_token = session_token
-        loci._is_reconnecting = true
-    else
-        loci._session_token = nil
-    end
-
-    if base_path then
-        loci._base_path = base_path
-    end
-    if tick_rate and tonumber(tick_rate) and tonumber(tick_rate) > 0 then
-        loci.server_tick_rate = tonumber(tick_rate)
-    end
-
-    if loci._udp then
-        transport_mod.close_udp(loci._udp)
-    end
-    loci._udp = transport_mod.create_udp(host, port)
-    loci._player_name = player_name
-
-    loci._send_join_intent()
+    if token ~= nil and type(token) ~= "string" then return false end
+    loci._staged_token = token ~= "" and token or nil
     return true
 end
 
+function loci.get_room_id()
+    local a = loci._active
+    return a and a.room ~= 0 and a.room or nil
+end
+
+function loci.connect_with(options)
+    return session.start(loci, options, false)
+end
+
+function loci.resume_with(options)
+    return session.start(loci, options, true)
+end
+
+function loci.connect(host, port, player_name, base_path, tick_rate, session_token)
+    return loci.connect_with({host = host, port = port, player_name = player_name,
+        base_path = base_path, tick_rate = tick_rate, session_token = session_token})
+end
+
 function loci.resume(host, port, player_name, session_token, base_path, tick_rate)
-    local token = (session_token and session_token ~= "") and session_token or loci._session_token
-    return loci.connect(host, port, player_name or loci._player_name, base_path, tick_rate, token)
+    return loci.resume_with({host = host, port = port, player_name = player_name,
+        base_path = base_path, tick_rate = tick_rate, session_token = session_token})
 end
 
 function loci.disconnect(reason)
-    reset_session_state()
-    if loci._udp then
-        loci._send_intent({ disconnect = { reason = reason or "client closing" } })
-        transport_mod.close_udp(loci._udp)
-        loci._udp = nil
-    end
-    loci._session_token = nil
+    session.disconnect(loci, reason)
 end
 
-function loci._send_intent(intent_table)
-    protocol_mod.send_intent(loci, schema_mod, intent_table)
+function loci._send_intent(intent)
+    local a = loci._active
+    if not a or not (intent.ping or intent.move or intent.action) then return false end
+    local ok, err = protocol_mod.send_intent(loci, a, intent)
+    if err == "sequence_unavailable" then session.fail(loci, a, err) end
+    return ok, err
 end
 
 function loci._send_move_packet(dx, dy)
@@ -239,6 +201,7 @@ function loci._send_move_packet(dx, dy)
 end
 
 function loci.send_move(dir_x, dir_y)
+    if not loci.get_my_entity() then return end
     local dx = tonumber(dir_x) or 0
     local dy = tonumber(dir_y) or 0
     local prev_dx = loci._active_move_dx or 0
@@ -248,11 +211,11 @@ function loci.send_move(dir_x, dir_y)
     loci._active_move_cleared_by_timeout = false
     loci._was_incapacitated_with_move = false
 
-    local now_sec = loci._mock_time or socket.gettime()
+    local now_sec = loci._now()
     loci._last_move_sent_time = now_sec
 
     if dx == 0 and dy == 0 then
-        if loci._udp and (prev_dx ~= 0 or prev_dy ~= 0) then
+        if (prev_dx ~= 0 or prev_dy ~= 0) then
             local red_count = (loci.netcode and loci.netcode.stop_redundancy_count) or 3
             loci._stop_redundancy_remaining = math.max(0, red_count - 1)
             loci._last_stop_send_time = now_sec
@@ -275,6 +238,7 @@ function loci.send_move(dir_x, dir_y)
 end
 
 function loci.send_action(ability_id, dir_x, dir_y, preserve_magnitude)
+    if not loci.get_my_entity() then return end
     local aid = tonumber(ability_id) or 0
     local dx = tonumber(dir_x) or 0
     local dy = tonumber(dir_y) or 0
@@ -360,13 +324,15 @@ function loci._interpolate_remote_entity(entity, render_time, tick_rate, now)
     interp_mod.interpolate_remote_entity(entity, loci._snapshot_buffer, render_time, tick_rate, loci.netcode and loci.netcode.snap_threshold, now)
 end
 
-function loci._dispatch_raw_packet(data)
-    protocol_mod.dispatch_raw_packet(loci, schema_mod, data)
+function loci._dispatch_raw_packet(data, udp, received)
+    local owner = loci._active or loci._candidate
+    if owner then session.dispatch(loci, data, udp or owner.udp, received) end
 end
 
 function loci.update(dt)
+    if not loci._active and not loci._candidate then return end
     local tick_rate = loci.server_tick_rate or 30.0
-    local now = loci._mock_time or socket.gettime()
+    local now = loci._now()
     local render_time = now - ((loci.netcode and loci.netcode.interpolation_delay) or 0.050)
 
     -- Check prediction starvation (ADR 0002 & ADR 0003 Prediction Horizon)
@@ -374,11 +340,13 @@ function loci.update(dt)
     local prediction_starved = pred_mod.is_prediction_starved(loci._last_state_received_time, now, pred_timeout)
     local my_incapacitated = false
 
+    local owner = loci._active
     for _, entity in pairs(loci.entities) do
         if loci.my_entity_id and entity.id == loci.my_entity_id then
             my_incapacitated = pred_mod.is_incapacitated(entity, loci._last_state_tick or 0)
             if loci.netcode and loci.netcode.prediction_enabled then
                 pred_mod.predict_local_player(entity, loci, dt, tick_rate, prediction_starved)
+                if owner ~= loci._active then return end
                 recon_mod.decay_error(entity, dt, loci.netcode.error_decay_rate or 15.0)
             else
                 pred_mod.lerp_server_fallback(entity, dt, tick_rate, (loci.netcode and loci.netcode.snap_threshold) or 50.0, prediction_starved)
@@ -388,19 +356,82 @@ function loci.update(dt)
         end
     end
 
-    if not loci._udp then return end
-
-    transport_mod.poll_network(loci, now, function(data)
-        loci._dispatch_raw_packet(data)
-    end, my_incapacitated)
+    session.update(loci, now, my_incapacitated)
 end
 
-function loci._handle_world_state(state)
-    local now = state._receive_time or loci._mock_time or socket.gettime()
-    loci._last_packet_received_time = now
+local function sorted_ids(map)
+    local keys = {}
+    for id in pairs(map) do keys[#keys+1] = id end
+    table.sort(keys, ids.compare_ids)
+    return keys
+end
 
-    local tick = state.tick ~= nil and assert(ids.normalize(state.tick)) or nil
-    local timestamp = state.timestamp ~= nil and assert(ids.normalize(state.timestamp)) or nil
+local function validate_properties(props)
+    for _, prop in ipairs(props or {}) do
+        if type(prop) ~= "table" then return false end
+        if prop.key ~= nil and type(prop.key) ~= "string" then return false end
+    end
+    return true
+end
+
+local function validate_world(state)
+    if not validate_properties(state.globals) then return false end
+    local seen_entities = {}
+    for _, raw in ipairs(state.entities or {}) do
+        if type(raw) ~= "table" then return false end
+        local id = ids.normalize(raw.id)
+        if not id or id == 0 or seen_entities[id] then return false end
+        if not validate_properties(raw.properties) then return false end
+        seen_entities[id] = true
+    end
+    local seen_obstacles = {}
+    for _, raw_obs in ipairs(state.obstacles or {}) do
+        if type(raw_obs) ~= "table" then return false end
+        local obs_id = ids.normalize(raw_obs.id or 0)
+        if not obs_id or seen_obstacles[obs_id] then return false end
+        if not validate_properties(raw_obs.properties) then return false end
+        seen_obstacles[obs_id] = true
+    end
+    for _, act in ipairs(state.actions or {}) do
+        if type(act) ~= "table" then return false end
+    end
+    return true
+end
+
+-- Resolve against this entire full state, never an old entity table. Once
+-- resolved even a legacy name binding is pinned to its original player ID.
+local function resolve_player(a, entities)
+    local seen, player = {}, nil
+    for _, raw in ipairs(entities or {}) do
+        local id = ids.normalize(raw.id)
+        if not id or id == 0 or seen[id] then return false end
+        seen[id] = true
+        if entity_mod.normalize_entity_type(raw.entity_type or 0) == "player" then
+            if a.id == id then
+                player = id
+            elseif not a.id and raw.name == a.name then
+                if player then return false, "ambiguous_identity" end
+                player = id
+            end
+        end
+    end
+    return true, player
+end
+
+function loci._handle_world_state(state, ack)
+    local a = loci._active
+    if not a or state.is_delta then return end
+    local now = state._receive_time or loci._now()
+    local tick, timestamp
+    if state.tick ~= nil then
+        tick = ids.normalize(state.tick)
+        if not tick then return end
+    end
+    if state.timestamp ~= nil then
+        timestamp = ids.normalize(state.timestamp)
+        if not timestamp then return end
+    end
+    if not validate_world(state) then return end
 
     -- Feed NetworkStats telemetry (PR #2)
     if loci.network_stats then
@@ -416,13 +447,32 @@ function loci._handle_world_state(state)
     if tick and loci._last_state_tick and not ids.compare_ids(loci._last_state_tick, tick) then
         return
     end
+    local valid, player = resolve_player(a, state.entities)
+    if not valid then
+        if player then session.fail(loci, a, player) end
+        return
+    end
+    a.id = a.id or player
+    a.snapshot_movement_ack = ack
+    loci._last_packet_received_time = now
     loci._last_state_received_time = now
+
+    -- Collect notifications during ingestion so every handler observes the
+    -- new world and a reentrant disconnect cannot resume a stale commit.
+    local events = {}
+    local function queue(fn, ...)
+        if fn then events[#events+1] = {fn = fn, n = select("#", ...), ...} end
+    end
+    local function changed(...) queue(loci.on_property_changed, ...) end
+    local function obstacle_changed(...) queue(loci.on_obstacle_property_changed, ...) end
 
     -- Store globals with auto-type casting
     loci.globals = {}
     if state.globals then
         for _, prop in ipairs(state.globals) do
-            loci.globals[prop.key] = entity_mod.cast_property_value(prop.value)
+            local key = prop.key == nil and "" or prop.key
+            local val = prop.value == nil and "" or prop.value
+            loci.globals[key] = entity_mod.cast_property_value(val)
         end
         -- Auto-detect server tick rate if published in globals
         local pub_rate = tonumber(loci.globals["tick_rate"] or loci.globals["server_tick_rate"])
@@ -451,48 +501,39 @@ function loci._handle_world_state(state)
 
     -- Match state synchronization
     if state.match_state ~= nil then
-        local state_map = { [0] = "running", [1] = "paused", [2] = "ended" }
+        local state_map = { MATCH_PAUSED = "paused", MATCH_ENDED = "ended", [0] = "running", [1] = "paused", [2] = "ended" }
         local new_state = state_map[state.match_state] or "running"
         local new_winner = state.match_winner or ""
         if loci.match_state ~= new_state or (new_state == "ended" and loci.match_winner ~= new_winner) then
             loci.match_state = new_state
             loci.match_winner = new_winner
             if loci.on_match_state_changed then
-                loci.on_match_state_changed(new_state, new_winner)
+                queue(loci.on_match_state_changed, new_state, new_winner)
             end
         end
     end
 
     -- Ingest and diff entities
     local new_entities = {}
-    local just_reconnected_id = nil
+    local continuing_player = player == loci.my_entity_id and player or nil
 
     if state.entities then
         for _, raw_ent in ipairs(state.entities) do
             local entity_id = assert(ids.normalize(raw_ent.id))
             local name = raw_ent.name
 
-            -- Detect my_entity
-            if loci.my_entity_id == nil and name == loci._player_name then
-                loci.my_entity_id = entity_id
-                if loci._is_reconnecting then
-                    loci._is_reconnecting = false
-                    just_reconnected_id = loci.my_entity_id
-                end
-            end
-
             local ent = loci.entities[entity_id]
             local is_new = false
             if not ent then
                 is_new = true
-                ent = entity_mod.new_entity(entity_id, name, raw_ent.entity_type)
+                ent = entity_mod.new_entity(entity_id, name, raw_ent.entity_type or 0)
             else
                 if name and name ~= "" and (rawget(ent, "name") ~= name or rawget(ent, "blueprint") ~= name) then
                     ent.name = name
                     ent.blueprint = name
                 end
-                if raw_ent.entity_type ~= nil then
-                    ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type) or "unknown"
+                if not state.is_delta or raw_ent.entity_type ~= nil then
+                    ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type or 0) or "unknown"
                 end
             end
 
@@ -505,10 +546,10 @@ function loci._handle_world_state(state)
                 local ny = entity_mod.bits_to_float(raw_ent.position.y_bits)
                 ent.server_x = nx
                 ent.server_y = ny
-                if is_new then
+                if is_new or (entity_id == player and not continuing_player) then
                     ent.x = nx
                     ent.y = ny
-                elseif loci.my_entity_id and entity_id == loci.my_entity_id and loci.netcode and loci.netcode.prediction_enabled then
+                elseif entity_id == continuing_player and loci.netcode and loci.netcode.prediction_enabled then
                     recon_mod.reconcile_position(ent, nx, ny, loci.netcode.snap_threshold or 50.0, loci.netcode.reconciliation_threshold or 2.0)
                 end
             else
@@ -517,7 +558,7 @@ function loci._handle_world_state(state)
             end
 
             -- Update Velocity (for interpolation, and timeout-cleared fallback until input resyncs)
-            local is_local_predicted = loci.my_entity_id and entity_id == loci.my_entity_id and loci.netcode and loci.netcode.prediction_enabled
+            local is_local_predicted = entity_id == continuing_player and loci.netcode and loci.netcode.prediction_enabled
             local mirror_server_vel = (not is_local_predicted) or (loci._active_move_cleared_by_timeout == true and (loci._active_move_dx or 0) == 0 and (loci._active_move_dy or 0) == 0)
 
             if raw_ent.velocity then
@@ -539,13 +580,13 @@ function loci._handle_world_state(state)
             end
 
             -- Diff properties with auto-casting
-            entity_mod.sync_properties(ent, raw_ent.properties, is_new, loci.on_property_changed)
+            entity_mod.sync_properties(ent, raw_ent.properties, is_new, changed)
 
             if is_new then
                 loci.entities[entity_id] = ent
                 loci._entities_list_cache = nil
                 if loci.on_entity_spawned then
-                    loci.on_entity_spawned(ent)
+                    queue(loci.on_entity_spawned, ent)
                 end
             end
 
@@ -553,23 +594,15 @@ function loci._handle_world_state(state)
         end
     end
 
-    if just_reconnected_id and loci.on_reconnected then
-        pcall(loci.on_reconnected, just_reconnected_id)
-    end
-
     -- Despawn entities not in the new state
-    for id, ent in pairs(loci.entities) do
+    for _, id in ipairs(sorted_ids(loci.entities)) do
+        local ent = loci.entities[id]
         if not new_entities[id] then
             if id ~= loci.my_entity_id then
                 if ent.server_x ~= nil then ent.x = ent.server_x end
                 if ent.server_y ~= nil then ent.y = ent.server_y end
             end
-            if loci.on_entity_despawned then
-                local ok, err = pcall(loci.on_entity_despawned, id, ent)
-                if not ok then
-                    print("[Warning] on_entity_despawned callback error for entity " .. ids.decimal(id) .. ": " .. tostring(err))
-                end
-            end
+            queue(loci.on_entity_despawned, id, ent)
             loci.entities[id] = nil
             loci._entities_list_cache = nil
             if loci.my_entity_id == id then
@@ -582,7 +615,7 @@ function loci._handle_world_state(state)
     local new_obstacles = {}
     if state.obstacles then
         for _, raw_obs in ipairs(state.obstacles) do
-            local obs_id = assert(ids.normalize(raw_obs.id))
+            local obs_id = assert(ids.normalize(raw_obs.id or 0))
             local obs = loci.obstacles[obs_id]
             local is_new = false
             if not obs then
@@ -591,13 +624,13 @@ function loci._handle_world_state(state)
             end
 
             obstacle_mod.apply_snapshot(obs, raw_obs)
-            entity_mod.sync_properties(obs, raw_obs.properties, is_new, loci.on_obstacle_property_changed)
+            entity_mod.sync_properties(obs, raw_obs.properties, is_new, obstacle_changed)
 
             if is_new then
                 loci.obstacles[obs_id] = obs
                 loci._obstacles_list_cache = nil
                 if loci.on_obstacle_spawned then
-                    loci.on_obstacle_spawned(obs)
+                    queue(loci.on_obstacle_spawned, obs)
                 end
             end
 
@@ -606,10 +639,11 @@ function loci._handle_world_state(state)
     end
 
     -- Destroy obstacles not in the new state
-    for id, obs in pairs(loci.obstacles) do
+    for _, id in ipairs(sorted_ids(loci.obstacles)) do
+        local obs = loci.obstacles[id]
         if not new_obstacles[id] then
             if loci.on_obstacle_destroyed then
-                loci.on_obstacle_destroyed(id, obs)
+                queue(loci.on_obstacle_destroyed, id, obs)
             end
             loci.obstacles[id] = nil
             loci._obstacles_list_cache = nil
@@ -626,17 +660,41 @@ function loci._handle_world_state(state)
             end
             local ent = loci.entities[ids.normalize(act.entity_id)]
             if ent and loci.on_action_cast then
-                loci.on_action_cast(ent, act.ability_id, dir_x, dir_y)
+                queue(loci.on_action_cast, ent, act.ability_id or 0, dir_x, dir_y)
             end
         end
     end
 
     -- Record snapshot in circular buffer for remote entity interpolation (Phase 1 - ADR 0001)
     buffer_mod.record_snapshot(loci._snapshot_buffer, tick, now, loci.entities, loci._max_snapshot_history or 20)
-end
 
-function loci._handle_response(resp)
-    protocol_mod.handle_response(loci, resp)
+    if player and not a.needs_floor then
+        loci.my_entity_id = player
+        a.state, a.played = "READY", true
+        if a.notify then
+            a.notify = false
+            queue(loci.on_reconnected, player)
+        end
+    else
+        if a.state == "READY" or loci.my_entity_id then
+            loci._active_move_dx, loci._active_move_dy = 0, 0
+            loci._stop_redundancy_remaining = 0
+            loci._was_incapacitated_with_move = false
+            local controls = {}
+            for _, item in ipairs(a.outbound) do
+                if not item.gameplay then controls[#controls+1] = item end
+            end
+            a.outbound = controls
+        end
+        loci.my_entity_id, a.state = nil, "AWAITING_STATE"
+    end
+    for _, event in ipairs(events) do
+        if loci._active ~= a then break end
+        local ok = pcall(event.fn, unpack(event, 1, event.n))
+        if not ok and event.fn == loci.on_entity_despawned then
+            print("[Warning] on_entity_despawned callback error")
+        end
+    end
 end
 
 -- ============================================================================
