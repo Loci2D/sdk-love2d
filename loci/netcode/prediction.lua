@@ -151,7 +151,23 @@ function prediction_module.predict_local_player(entity, ctx, dt, tick_rate, pred
         entity.y = entity.y + vy_sec * dt
     elseif ctx._prediction_handler then
         -- Pluggable prediction hook for custom physics
-        ctx._prediction_handler(entity, ctx._active_move_dx or 0, ctx._active_move_dy or 0, dt)
+        -- Keep the legacy live entity contract. An interrupted step must
+        -- not overwrite a newer owner or leave speculative motion behind.
+        local revision, handler = ctx.get_input_revision(), ctx._prediction_handler
+        local x, y, vx, vy = entity.x, entity.y, entity.vx, entity.vy
+        local ok = pcall(handler, entity, ctx._active_move_dx or 0, ctx._active_move_dy or 0, dt)
+        ctx._settle()
+        if ctx.entities[entity.id] ~= entity then return false end
+        if revision ~= ctx.get_input_revision() or cur_tick ~= ctx._last_state_tick then
+            entity.x, entity.y = entity.server_x or x, entity.server_y or y
+            entity.vx, entity.vy = entity.server_vx or 0, entity.server_vy or 0
+            entity._error_x, entity._error_y = 0, 0
+            return false
+        end
+        if not ok or handler ~= ctx._prediction_handler or not ctx.netcode.prediction_enabled then
+            entity.x, entity.y, entity.vx, entity.vy = x, y, vx, vy
+            return false
+        end
     else
         -- Default Kinematic Prediction
         local in_dx = ctx._active_move_dx or 0

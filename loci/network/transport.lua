@@ -3,28 +3,8 @@ local socket = require("socket")
 local modname = ... or "loci.network.transport"
 local prefix = modname:match("^(.-)network%.transport$") or "loci."
 local protocol = require(prefix .. "network.protocol")
+local simulator = require(prefix .. "network.simulator")
 local transport = {}
-
-local function pop_ready_packets(queue, now)
-    local ready = {}
-    local remaining = {}
-    for i, delayed in ipairs(queue) do
-        if now >= delayed.deliver_at then
-            table.insert(ready, { order = i, entry = delayed })
-        else
-            table.insert(remaining, delayed)
-        end
-    end
-    if #ready > 1 then
-        table.sort(ready, function(a, b)
-            if a.entry.deliver_at == b.entry.deliver_at then
-                return a.order < b.order
-            end
-            return a.entry.deliver_at < b.entry.deliver_at
-        end)
-    end
-    return ready, remaining
-end
 
 function transport.create_udp(host, port)
     local udp = socket.udp()
@@ -40,45 +20,58 @@ function transport.close_udp(udp)
     pcall(udp.close, udp)
 end
 
-local function on_socket(owner, udp)
-    if owner and owner.udp == udp then return owner end
+local function generation(owner, udp)
+    if owner and owner.udp == udp then return owner.generation end
 end
 
 function transport.poll(ctx, owner, now, budget)
     local udp = owner.udp
-    local function current()
-        return owner == ctx._active or owner == ctx._candidate
-    end
-    local ready
-    ready, owner.inbound = pop_ready_packets(owner.inbound, now)
-    for _, item in ipairs(ready) do
-        if not current() then return end
-        local entry = item.entry
-        ctx._dispatch_raw_packet(entry.data, udp, entry)
-    end
+    local bytes = budget * 2048
+    simulator.sort(owner.inbound)
     for _ = 1, budget do
-        if not current() then return end
-        local data = udp:receive(65536)
-        if not data then break end
-        if not protocol.drop(ctx.netcode) then
-            local delay = protocol.compute_simulated_delay(ctx.netcode)
-            if delay > 0 then
-                owner.inbound[#owner.inbound+1] = {
-                    deliver_at = now + delay, data = data,
-                    active = on_socket(ctx._active, udp), candidate = on_socket(ctx._candidate, udp),
-                }
-            else
-                ctx._dispatch_raw_packet(data, udp)
+        if owner ~= ctx._active and owner ~= ctx._candidate then
+            -- Continue with unread datagrams only after this socket's own
+            -- promotion. Already queued pre-confirmation data stays retired.
+            local active = ctx._active
+            if not active or active.udp ~= udp or active.promoted_from ~= owner.generation then return end
+            owner = active
+        end
+        local entry = owner.inbound[1]
+        if entry and entry.deliver_at <= now then
+            if #entry.data > bytes then return end
+            simulator.pop(owner.inbound, now)
+            bytes = bytes - #entry.data
+            ctx._dispatch_raw_packet(entry.data, udp, entry)
+        else
+            -- Reserve a whole datagram. Truncating it could turn an invalid
+            -- envelope into an apparently valid protobuf prefix.
+            if bytes < 65536 then return end
+            local data = udp:receive(65536)
+            if not data then return end
+            bytes = bytes - #data
+            if not simulator.drop(ctx.netcode) then
+                local received = ctx._now()
+                local delay = simulator.delay(ctx.netcode)
+                local packet = {received = received, deliver_at = received + delay, data = data,
+                    active = generation(ctx._active, udp), candidate = generation(ctx._candidate, udp)}
+                if delay > 0 then
+                    simulator.enqueue(ctx, owner, "inbound", packet)
+                else
+                    ctx._dispatch_raw_packet(data, udp, packet)
+                end
             end
         end
     end
 end
 
 function transport.flush(owner, now)
-    local ready
-    ready, owner.outbound = pop_ready_packets(owner.outbound, now)
-    for _, item in ipairs(ready) do
-        protocol.handoff(owner, item.entry, now)
+    local ctx = owner.ctx
+    simulator.sort(owner.outbound)
+    while owner == ctx._active or owner == ctx._candidate do
+        local item = simulator.pop(owner.outbound, now)
+        if not item then break end
+        local processed = ctx._settle()
+        protocol.handoff(owner, item, processed)
     end
 end
 

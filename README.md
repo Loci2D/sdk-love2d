@@ -54,7 +54,27 @@ A return of `true` means local startup succeeded. A replacement keeps the previo
 
 Room 0 selects the server default. Store `get_session_token()` only with its host, port and confirmed `get_room_id()`. The room is nil when unknown. `resume` can reuse the active credential at that destination. `set_session_token(token)` stages a token for the next explicit call, and nil clears staging. The getter prefers the active token. Keep the invite (`access_token`) separate.
 
-The default requires v0.7.1 identity. For older peers select `compatibility = "legacy"` before connecting. A missing ID then permits one exact PLAYER name match. Multiple matches fail. Without room and epoch, address reuse remains ambiguous. This intermediate build uses mask 0. Scoped resumes without reliable sequence history wait for Pong support in Slice 3. Uncertain unscoped resumes fail with `sequence_unavailable`. The source checkout includes contract and UDP instructions in `tests/slice2/README.md`.
+The default requires v0.7.1 identity. For older peers select `compatibility = "legacy"` before connecting. A missing ID then permits one exact PLAYER name match. Multiple matches fail. Without room and epoch, address reuse remains ambiguous. This intermediate build uses mask 0. When a scoped resume has no reliable local sequence history, the SDK waits for a matching Pong and a newer full state with the player. An uncertain unscoped resume fails with `sequence_unavailable`.
+
+### Recovery and input
+
+Initial admission and explicit resume allow five attempts in 4 seconds. On transport loss after play, `on_connection_lost(reason, context)` reports whether recovery is underway in `context.retrying`. Ordinary automatic admission allows nine attempts in 8 seconds from detection. Confirmation stops retries and starts a separate 5-second synchronization wait. Pongs can keep the 4-second transport watchdog alive while synchronization still fails with `sync_timeout`.
+
+After 500 ms without world progress, the SDK suspends gameplay and attempts one stop for a safe, active direction. A missing player or a confirmed sequence conflict also suspends control. The world may remain visible. A sequence conflict permits one bounded transfer to a new epoch. The server may keep moving the avatar until it receives fresh input.
+
+`loci.get_input_revision()` returns `nil` whenever `get_my_entity()` is unavailable. Each return to play publishes a fresh opaque value before callbacks. Compare it only for equality. Reading it has no side effects. A game that sends only input changes can miss an interruption and recovery inside one `update` if it checks only the player.
+
+```lua
+-- Keep last_revision across frames. Run this after loci.update(dt).
+local revision = loci.get_input_revision()
+if revision and controls_enabled and (revision ~= last_revision or direction_changed) then
+    local dx, dy = read_current_direction() -- include (0, 0) on release
+    loci.send_move(dx, dy)
+    last_revision = revision
+end
+```
+
+Combine this check with any resample requested by `on_reconnected`. Recovery on the same binding can be silent. Never replay a saved direction or a discrete action. The source checkout includes recovery contract and UDP instructions in `tests/slice3/README.md`.
 
 ---
 

@@ -1,5 +1,5 @@
 -- ============================================================================
--- Loci2D - Love2D Client SDK Facade (ADR 0001–0005)
+-- Loci2D - Love2D Client SDK Facade (ADR 0001–0006)
 -- High-level abstraction layer over UDP sockets, Protobuf, and Netcode.
 -- ============================================================================
 
@@ -188,6 +188,27 @@ function loci.disconnect(reason)
     session.disconnect(loci, reason)
 end
 
+function loci._settle()
+    return session.settle(loci)
+end
+
+function loci._incapacitated()
+    return pred_mod.is_incapacitated(loci.get_my_entity(), loci._last_state_tick)
+end
+
+local function command_owner()
+    local a = loci._active
+    if not protocol_mod.playable(a) then return end
+    local revision = a.revision
+    loci._settle()
+    if not protocol_mod.playable(a) or revision ~= a.revision then return end
+    if not ids.increment(loci._sequence_id) then
+        session.fail(loci, a, "sequence_unavailable")
+        return
+    end
+    return a
+end
+
 function loci._send_intent(intent)
     local a = loci._active
     if not a or not (intent.ping or intent.move or intent.action) then return false end
@@ -201,9 +222,12 @@ function loci._send_move_packet(dx, dy)
 end
 
 function loci.send_move(dir_x, dir_y)
-    if not loci.get_my_entity() then return end
     local dx = tonumber(dir_x) or 0
     local dy = tonumber(dir_y) or 0
+    if not (math.abs(dx) < math.huge and math.abs(dy) < math.huge) then return end
+    local a = command_owner()
+    if not a then return end
+    a.decision = {}
     local prev_dx = loci._active_move_dx or 0
     local prev_dy = loci._active_move_dy or 0
     loci._active_move_dx = dx
@@ -215,7 +239,7 @@ function loci.send_move(dir_x, dir_y)
     loci._last_move_sent_time = now_sec
 
     if dx == 0 and dy == 0 then
-        if (prev_dx ~= 0 or prev_dy ~= 0) then
+        if a.fresh_input or prev_dx ~= 0 or prev_dy ~= 0 then
             local red_count = (loci.netcode and loci.netcode.stop_redundancy_count) or 3
             loci._stop_redundancy_remaining = math.max(0, red_count - 1)
             loci._last_stop_send_time = now_sec
@@ -225,6 +249,8 @@ function loci.send_move(dir_x, dir_y)
     else
         loci._stop_redundancy_remaining = 0
     end
+
+    a.fresh_input = false
 
     -- Immediate local velocity update for client prediction (Phase 2 - ADR 0001)
     if loci.netcode and loci.netcode.prediction_enabled and loci.my_entity_id then
@@ -238,7 +264,7 @@ function loci.send_move(dir_x, dir_y)
 end
 
 function loci.send_action(ability_id, dir_x, dir_y, preserve_magnitude)
-    if not loci.get_my_entity() then return end
+    if not command_owner() then return end
     local aid = tonumber(ability_id) or 0
     local dx = tonumber(dir_x) or 0
     local dy = tonumber(dir_y) or 0
@@ -293,7 +319,14 @@ function loci.get_entities_in_radius(center_x, center_y, radius)
 end
 
 function loci.get_my_entity()
-    return entity_mod.get_my_entity(loci)
+    if protocol_mod.playable(loci._active) then return entity_mod.get_my_entity(loci) end
+    return nil
+end
+
+function loci.get_input_revision()
+    local a = loci._active
+    if protocol_mod.playable(a) then return a.revision end
+    return nil
 end
 
 function loci.get_globals()
@@ -331,32 +364,33 @@ end
 
 function loci.update(dt)
     if not loci._active and not loci._candidate then return end
+    local now = loci._settle()
     local tick_rate = loci.server_tick_rate or 30.0
-    local now = loci._now()
     local render_time = now - ((loci.netcode and loci.netcode.interpolation_delay) or 0.050)
 
     -- Check prediction starvation (ADR 0002 & ADR 0003 Prediction Horizon)
     local pred_timeout = (loci.netcode and loci.netcode.prediction_timeout) or 0.500
     local prediction_starved = pred_mod.is_prediction_starved(loci._last_state_received_time, now, pred_timeout)
-    local my_incapacitated = false
 
     local owner = loci._active
     for _, entity in pairs(loci.entities) do
         if loci.my_entity_id and entity.id == loci.my_entity_id then
-            my_incapacitated = pred_mod.is_incapacitated(entity, loci._last_state_tick or 0)
             if loci.netcode and loci.netcode.prediction_enabled then
-                pred_mod.predict_local_player(entity, loci, dt, tick_rate, prediction_starved)
-                if owner ~= loci._active then return end
-                recon_mod.decay_error(entity, dt, loci.netcode.error_decay_rate or 15.0)
+                local revision = owner.revision
+                local valid = pred_mod.predict_local_player(entity, loci, dt, tick_rate, prediction_starved)
+                if owner ~= loci._active or revision ~= owner.revision then break end
+                if valid ~= false then
+                    recon_mod.decay_error(entity, dt, loci.netcode.error_decay_rate or 15.0)
+                end
             else
                 pred_mod.lerp_server_fallback(entity, dt, tick_rate, (loci.netcode and loci.netcode.snap_threshold) or 50.0, prediction_starved)
             end
-        else
+        elseif not owner or entity.id ~= owner.id then
             interp_mod.interpolate_remote_entity(entity, loci._snapshot_buffer, render_time, tick_rate, (loci.netcode and loci.netcode.snap_threshold) or 50.0, now)
         end
     end
 
-    session.update(loci, now, my_incapacitated)
+    if loci._active or loci._candidate then session.update(loci, loci._settle()) end
 end
 
 local function sorted_ids(map)
@@ -418,10 +452,10 @@ local function resolve_player(a, entities)
     return true, player
 end
 
-function loci._handle_world_state(state, ack)
+function loci._handle_world_state(state, ack, received, processed)
     local a = loci._active
     if not a or state.is_delta then return end
-    local now = state._receive_time or loci._now()
+    local now = processed or state._receive_time or loci._now()
     local tick, timestamp
     if state.tick ~= nil then
         tick = ids.normalize(state.tick)
@@ -453,9 +487,7 @@ function loci._handle_world_state(state, ack)
         return
     end
     a.id = a.id or player
-    a.snapshot_movement_ack = ack
-    loci._last_packet_received_time = now
-    loci._last_state_received_time = now
+    if not session.world(loci, a, tick, player, ack, received or now, now) then return end
 
     -- Collect notifications during ingestion so every handler observes the
     -- new world and a reentrant disconnect cannot resume a stale commit.
@@ -668,29 +700,16 @@ function loci._handle_world_state(state, ack)
     -- Record snapshot in circular buffer for remote entity interpolation (Phase 1 - ADR 0001)
     buffer_mod.record_snapshot(loci._snapshot_buffer, tick, now, loci.entities, loci._max_snapshot_history or 20)
 
-    if player and not a.needs_floor then
-        loci.my_entity_id = player
-        a.state, a.played = "READY", true
-        if a.notify then
-            a.notify = false
-            queue(loci.on_reconnected, player)
-        end
-    else
-        if a.state == "READY" or loci.my_entity_id then
-            loci._active_move_dx, loci._active_move_dy = 0, 0
-            loci._stop_redundancy_remaining = 0
-            loci._was_incapacitated_with_move = false
-            local controls = {}
-            for _, item in ipairs(a.outbound) do
-                if not item.gameplay then controls[#controls+1] = item end
-            end
-            a.outbound = controls
-        end
-        loci.my_entity_id, a.state = nil, "AWAITING_STATE"
+    local notify = session.publish(loci, a, player)
+    local revision, committed = a.revision, loci._last_state_tick
+    if notify and loci.on_reconnected then
+        pcall(loci.on_reconnected, player)
+        loci._settle()
     end
     for _, event in ipairs(events) do
-        if loci._active ~= a then break end
+        if loci._active ~= a or revision ~= a.revision or committed ~= loci._last_state_tick then break end
         local ok = pcall(event.fn, unpack(event, 1, event.n))
+        loci._settle()
         if not ok and event.fn == loci.on_entity_despawned then
             print("[Warning] on_entity_despawned callback error")
         end

@@ -47,3 +47,6 @@ jobs:
 
       - name: Slice 2 admission and ownership (applicable K1–K7, both runtimes and descriptors)
         run: bash tests/slice2/run.sh
+
+      - name: Slice 3 recovery, liveness and deterministic replay (mask 0)
+        run: bash tests/slice3/run.sh
