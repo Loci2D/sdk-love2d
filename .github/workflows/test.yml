@@ -22,12 +22,12 @@ jobs:
       - name: Install Lua 5.1 and Headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.1 liblua5.1-0-dev lua-socket gcc
+          sudo apt-get install -y lua5.1 luajit liblua5.1-0-dev lua-socket gcc protobuf-compiler
 
-      - name: Test Pure-Lua Fallback (protoc.lua)
+      - name: Test SDK without native pb
         run: |
-          echo "=== Testing Pure-Lua Protobuf Fallback ==="
-          lua5.1 test_sdk.lua
+          echo "=== Testing SDK without native pb ==="
+          lua5.1 -e 'package.preload.pb=function() error("no pb") end' test_sdk.lua
 
       - name: Build Native lua-protobuf (pb.so)
         run: |
@@ -38,4 +38,21 @@ jobs:
       - name: Test Native C Extension (pb.so)
         run: |
           echo "=== Testing with Native pb.so ==="
-          lua5.1 test_sdk.lua
+          LUA_CPATH='./lib/?.so;;' lua5.1 test_sdk.lua
+
+      - name: Test LuaJIT and Slice 1 contracts (checkout and extracted Linux SDK)
+        run: |
+          LUA_CPATH='./lib/?.so;;' luajit test_sdk.lua
+          bash tests/slice1/run.sh
+
+      - name: Slice 2 admission and ownership (applicable K1–K7, both runtimes and descriptors)
+        run: bash tests/slice2/run.sh
+
+      - name: Slice 3 recovery, liveness and deterministic replay (mask 0)
+        run: bash tests/slice3/run.sh
+
+      - name: Slice 4 atomic snapshots and geometry (masks 0, 1, 2 and 3)
+        run: bash tests/slice4/run.sh
+
+      - name: Slice 5 movement, interpolation and directed evidence
+        run: bash tests/slice5/run.sh

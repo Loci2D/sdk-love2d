@@ -5,6 +5,7 @@
 
 local modname = ... or "loci.netcode.prediction"
 local prefix = modname:match("^(.-)netcode%.prediction$") or "loci."
+local ids = require(prefix .. "uint64")
 local entity_mod = require(prefix .. "entity")
 
 local prediction_module = {}
@@ -34,9 +35,9 @@ function prediction_module.is_incapacitated(entity, cur_tick)
     local is_dead_prop = entity:get("is_dead")
     local is_dead = (is_dead_prop == "true" or is_dead_prop == true or is_dead_prop == 1 or is_dead_prop == "1")
     if is_dead then return true end
-    local stunned_until = tonumber(entity:get("stunned_until")) or 0
-    local paralyzed_until = tonumber(entity:get("paralyzed_until")) or 0
-    return (cur_tick < stunned_until) or (cur_tick < paralyzed_until)
+    local stunned_until = ids.normalize(entity:get("stunned_until")) or 0
+    local paralyzed_until = ids.normalize(entity:get("paralyzed_until")) or 0
+    return ids.compare_ids(cur_tick, stunned_until) or ids.compare_ids(cur_tick, paralyzed_until)
 end
 
 local function apply_static_mtv(entity, nx, ny, penetration)
@@ -123,26 +124,25 @@ function prediction_module.resolve_obstacle_collisions(entity, obstacles, entity
     local radius = entity_radius or entity_mod.get_radius(entity)
     if radius <= 0 then return end
 
-    if #obstacles > 0 then
-        for _, obs in ipairs(obstacles) do
-            resolve_single_obstacle(entity, obs, radius)
-        end
-    else
-        for _, obs in pairs(obstacles) do
-            resolve_single_obstacle(entity, obs, radius)
-        end
+    local ordered = {}
+    for key, obs in next, obstacles do
+        ordered[#ordered+1] = {id=obs.id or key, value=obs}
+    end
+    table.sort(ordered, function(a,b) return ids.compare_ids(a.id,b.id) end)
+    for _, entry in ipairs(ordered) do
+        resolve_single_obstacle(entity, entry.value, radius)
     end
 end
 
 function prediction_module.predict_local_player(entity, ctx, dt, tick_rate, prediction_starved)
     local cur_tick = ctx._last_state_tick or 0
-    local dashing_until = tonumber(entity:get("dashing_until")) or 0
+    local dashing_until = ids.normalize(entity:get("dashing_until")) or 0
     local incapacitated = prediction_module.is_incapacitated(entity, cur_tick)
 
     if incapacitated or prediction_starved then
         entity.vx = 0
         entity.vy = 0
-    elseif cur_tick < dashing_until then
+    elseif ids.compare_ids(cur_tick, dashing_until) then
         -- Dash active: let server physical velocity guide displacement
         local vx_sec = (entity.vx or 0) * tick_rate
         local vy_sec = (entity.vy or 0) * tick_rate
@@ -150,7 +150,23 @@ function prediction_module.predict_local_player(entity, ctx, dt, tick_rate, pred
         entity.y = entity.y + vy_sec * dt
     elseif ctx._prediction_handler then
         -- Pluggable prediction hook for custom physics
-        ctx._prediction_handler(entity, ctx._active_move_dx or 0, ctx._active_move_dy or 0, dt)
+        -- Keep the legacy live entity contract. An interrupted step must
+        -- not overwrite a newer owner or leave speculative motion behind.
+        local revision, handler = ctx.get_input_revision(), ctx._prediction_handler
+        local x, y, vx, vy = entity.x, entity.y, entity.vx, entity.vy
+        local ok = pcall(handler, entity, ctx._active_move_dx or 0, ctx._active_move_dy or 0, dt)
+        ctx._settle()
+        if ctx.entities[entity.id] ~= entity then return false end
+        if revision ~= ctx.get_input_revision() or cur_tick ~= ctx._last_state_tick then
+            entity.x, entity.y = entity.server_x or x, entity.server_y or y
+            entity.vx, entity.vy = entity.server_vx or 0, entity.server_vy or 0
+            entity._error_x, entity._error_y = 0, 0
+            return false
+        end
+        if not ok or handler ~= ctx._prediction_handler or not ctx.netcode.prediction_enabled then
+            entity.x, entity.y, entity.vx, entity.vy = x, y, vx, vy
+            return false
+        end
     else
         -- Default Kinematic Prediction
         local in_dx = ctx._active_move_dx or 0
@@ -196,17 +212,17 @@ function prediction_module.lerp_server_fallback(entity, dt, tick_rate, snap_thre
     local vy_sec = (entity.vy or 0) * tick_rate
 
     if entity.server_x and entity.server_y then
-        entity.server_x = entity.server_x + vx_sec * dt
-        entity.server_y = entity.server_y + vy_sec * dt
+        entity._presentation_x = (entity._presentation_x or entity.server_x) + vx_sec * dt
+        entity._presentation_y = (entity._presentation_y or entity.server_y) + vy_sec * dt
 
-        local dx = entity.server_x - entity.x
-        local dy = entity.server_y - entity.y
+        local dx = entity._presentation_x - entity.x
+        local dy = entity._presentation_y - entity.y
         local dist2 = dx * dx + dy * dy
         local snap_thresh = snap_threshold or 50.0
 
         if dist2 > (snap_thresh * snap_thresh) then
-            entity.x = entity.server_x
-            entity.y = entity.server_y
+            entity.x = entity._presentation_x
+            entity.y = entity._presentation_y
         elseif dist2 > 0.01 then
             entity.x = entity.x + dx * math.min(1.0, 15.0 * dt)
             entity.y = entity.y + dy * math.min(1.0, 15.0 * dt)

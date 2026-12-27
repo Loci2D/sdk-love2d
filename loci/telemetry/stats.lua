@@ -5,6 +5,7 @@
 
 local current_module = ... or "loci.telemetry.stats"
 local prefix = current_module:match("^(.-)stats$") or ""
+local ids = require(prefix:gsub("telemetry%.$", "") .. "uint64")
 local exporter = require(prefix .. "exporter")
 
 local CircularBuffer = {}
@@ -68,6 +69,7 @@ function NetworkStats.new(opts)
 
     local capacity = opts.capacity or 120
     self.capacity = capacity
+    self.clock = opts.clock or (love and love.timer and love.timer.getTime)
     self.rtt_buffer = CircularBuffer.new(capacity)
     self.delta_snapshot_buffer = CircularBuffer.new(capacity)
 
@@ -113,8 +115,19 @@ function NetworkStats.new(opts)
     return self
 end
 
+function NetworkStats:begin_session(elapsed)
+    self.admission_ms = elapsed*1000
+    self.rtt_buffer:clear()
+    self.delta_snapshot_buffer:clear()
+    self.last_rtt,self.last_snapshot_time,self.last_server_tick = nil,nil,nil
+    self.rtt,self.rtt_avg,self.rtt_min,self.rtt_max,self.jitter = 0,0,0,0,0
+    self.total_packets_received,self.total_packets_expected,self.out_of_order_count = 0,0,0
+    self.loss_pct,self.tick_hz,self.delta_snapshot_ms = 0,0,0
+    self.keyframe_recovery_ms,self.geometry_recovery_ms,self.correction_error,self.diagnostic=nil,nil,nil,nil
+end
+
 function NetworkStats:record_rtt(rtt_ms)
-    rtt_ms = math.max(0, tonumber(rtt_ms) or 0)
+    if type(rtt_ms) ~= "number" or not (rtt_ms >= 0 and rtt_ms < math.huge) then return false end
     self.rtt = rtt_ms
     self.rtt_buffer:push(rtt_ms)
     self.rtt_avg, self.rtt_min, self.rtt_max = self.rtt_buffer:get_stats()
@@ -132,7 +145,11 @@ function NetworkStats:record_rtt(rtt_ms)
 end
 
 function NetworkStats:record_snapshot(server_tick, client_time_sec)
-    client_time_sec = client_time_sec or (os.clock and os.clock() or 0)
+    if client_time_sec == nil then
+        assert(type(self.clock) == "function", "monotonic clock source required")
+        client_time_sec = self.clock()
+    end
+    server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or nil
 
     -- 1. Delta snapshot arrival and received frequency (Hz)
     if self.last_snapshot_time ~= nil then
@@ -151,15 +168,20 @@ function NetworkStats:record_snapshot(server_tick, client_time_sec)
     self.last_snapshot_time = client_time_sec
 
     -- 2. Loss & Reorder evaluation from server_tick delta
-    if server_tick and server_tick > 0 then
+    if server_tick ~= nil then
         if self.last_server_tick == nil then
             self.last_server_tick = server_tick
             self.total_packets_received = 1
             self.total_packets_expected = 1
             self.loss_pct = 0.0
         else
-            local dtick = server_tick - self.last_server_tick
-            if dtick > 0 then
+            if ids.compare_ids(self.last_server_tick, server_tick) then
+                local dtick = ids.delta(server_tick, self.last_server_tick)
+                if not dtick then
+                    -- An unrepresentable gap cannot supply a numeric loss sample.
+                    self.last_server_tick = server_tick
+                    return
+                end
                 self.total_packets_received = self.total_packets_received + 1
                 self.total_packets_expected = self.total_packets_expected + dtick
                 self.last_server_tick = server_tick
@@ -180,9 +202,9 @@ function NetworkStats:record_telemetry_row(client_time_ms, server_tick, fps)
     local row = self.csv_rows[self.csv_index]
     if row then
         row.client_time_ms = client_time_ms or 0
-        row.server_tick = server_tick or (self.last_server_tick or 0)
-        row.rtt_ms = self.rtt
-        row.jitter_ms = self.jitter
+        row.server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or (self.last_server_tick or 0)
+        row.rtt_ms = self.last_rtt
+        row.jitter_ms = self.last_rtt and self.jitter
         row.delta_snapshot_ms = self.delta_snapshot_ms
         row.loss_pct = self.loss_pct
         row.fps = fps or 60.0
@@ -195,6 +217,7 @@ function NetworkStats:record_telemetry_row(client_time_ms, server_tick, fps)
 end
 
 function NetworkStats:get_summary_string()
+    if not self.last_rtt then return string.format("[REDE] Ping: -- | Jitter: -- | Loss: %.1f%% | Tick: %.1f Hz",self.loss_pct,self.tick_hz) end
     return string.format(
         "[REDE] Ping: %.0fms (min: %.0f | max: %.0f) | Jitter: %.1fms | Loss: %.1f%% | Tick: %.1f Hz",
         self.rtt,
@@ -208,6 +231,12 @@ end
 
 function NetworkStats:get_stats()
     return {
+        rtt_available = self.last_rtt ~= nil,
+        admission_ms = self.admission_ms,
+        correction_error = self.correction_error,
+        diagnostic = self.diagnostic,
+        keyframe_recovery_ms = self.keyframe_recovery_ms,
+        geometry_recovery_ms = self.geometry_recovery_ms,
         rtt = self.rtt,
         rtt_avg = self.rtt_avg,
         rtt_min = self.rtt_min,

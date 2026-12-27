@@ -35,9 +35,65 @@ sdk-love2d/
 
 ## Schema Loading Mechanism
 
-`loci_client.lua` is designed for maximum fault tolerance across different environments:
-1. **Pure-Lua Parser (`protoc.lua`):** Parses and registers `.proto` text schemas at runtime without requiring external compiler binaries.
-2. **Pre-compiled Descriptor (`game_packets.pb`):** If runtime parsing is bypassed or unnecessary, the SDK loads the binary descriptor directly via `pb.loadfile()`.
+Both descriptor paths require the native `pb` module. The SDK looks for `game_packets.proto` first and uses `game_packets.pb` when the text is absent. Pass a directory as `base_path` to select that directory only. The selected descriptor must match the bundled v0.7.1 contract even for older peers. A missing or incompatible schema makes `connect` or `resume` return `false` before sending or changing an existing session. Correct the path and retry.
+
+Entity and obstacle IDs, callback keys and snapshot ticks are numbers through `9007199254740991` and canonical decimal strings above that through `18446744073709551615`. Keep these keys intact. Converting a large string with `tonumber` can merge two different IDs.
+
+## Admission and migration
+
+`connect(host, port, player_name, base_path, tick_rate, session_token)` and `resume(host, port, player_name, session_token, base_path, tick_rate)` keep their argument order. Both `connect_with` and `resume_with` accept the same named fields, including optional `base_path`, `tick_rate` and `session_token`.
+
+```lua
+local ok, code = loci.connect_with({
+    host = "127.0.0.1", port = 8080, player_name = "Twin",
+    room_id = 0, access_token = invite, compatibility = "strict"
+})
+```
+
+A return of `true` means local startup succeeded. A replacement keeps the previous session playable until confirmation, then hides the player until a full state contains the assigned PLAYER. Check `get_my_entity()` for readiness. Handle terminal failures through `on_connection_failed(code, reason, context)`. Inspect `context.operation`, `phase`, `session_retained` and `retrying`. A local failure returns `false, code` synchronously. LÖVE provides the monotonic clock. Headless tests inject seconds through `loci._clock = require("loci.clock").new(source)` before connecting.
+
+Room 0 selects the server default. Store `get_session_token()` only with its host, port and confirmed `get_room_id()`. The room is nil when unknown. `resume` can reuse the active credential at that destination. `set_session_token(token)` stages a token for the next explicit call, and nil clears staging. The getter prefers the active token. Keep the invite (`access_token`) separate.
+
+The default requires v0.7.1 identity. For older peers select `compatibility = "legacy"` before connecting. A missing ID then permits one exact PLAYER name match. Multiple matches fail. Without room and epoch, address reuse remains ambiguous. Strict connections advertise both v0.7.1 capabilities (mask 3). Legacy connections use full snapshots (mask 0). When a scoped resume has no reliable local sequence history, the SDK waits for a matching Pong and a newer full state with the player. An uncertain unscoped resume fails with `sequence_unavailable`.
+
+### Snapshots and obstacles
+
+The SDK publishes a tick only after validating the entire snapshot and merging applicable deltas. It acknowledges committed ticks even at idle. Entity and obstacle lists use ascending numeric ID order. `get_snapshot_buffer()` returns a copy of the recent authoritative positions and velocities, in world units and units per tick. Use `x` and `y` for drawing.
+
+A compact snapshot can arrive before its obstacle chunks. The last complete geometry stays visible while the SDK requests missing data and pauses collision-dependent prediction. Gameplay can continue. Only a complete empty revision clears versioned geometry. Capacity overflow or exhausted repair ends the binding with `obstacle_sync_failed` in phase `obstacles`.
+
+### Movement and prediction
+
+Call `loci.send_move(dx, dy)` for a direction and `loci.send_move(0, 0)` to stop. A direction keeps its 100 ms refresh. A transition to stop allows up to three sends, at least 30 ms apart within 500 ms. Use `local ok, code = loci.send_move_to_position(x, y)` once per click. Pass absolute world coordinates from −32768 through 2147483647/65536. The SDK rounds down to I16F16. A true result means local acceptance. A lost destination can leave previous server motion active. A valid new choice cancels obsolete queued commands and retries. A movement ACK confirms consumption even when Lua refuses the effect.
+
+Draw `x, y` and use physical `vx, vy` for animation. Public velocities remain in units per tick. The four `server_*` mirrors come from one commit. Camera transforms and visual decay stay outside physical simulation. Configure the actual room `tick_rate`. Scoped default prediction rebuilds eligible intervals after each commit. Missing history, uncertain timing or incompatible geometry can pause prediction while controls remain usable. Unscoped peers use positional correction.
+
+* `loci.set_movement_policy(function(view, input) return true end)` authorizes live movement independently of prediction. Return a boolean. Errors and invalid results block the command. Pass nil to remove the policy.
+* `loci.set_prediction_handler(fn)` keeps the live-only `fn(entity, dx, dy, dt)` hook. For replay, migrate to `loci.set_prediction_model(model)`. Either setter with nil restores default physics. Set `loci.netcode.prediction_enabled = false` for server presentation.
+* Model v1 requires `version=1` and `simulate(state,input,dt,context)`. Return a fresh table containing exactly finite `x,y,vx,vy` in world units and units **per second**. Apply command effects only for the matching kind. Handle `continue` without starting a direction, destination or stop. Set `predict_destination=true` only when this is reproducible. Choose one `collision_mode` from `model` (default), `sdk` and `none`.
+* Optional `capture_context(view,input,dt)` returns bounded plain data or `nil,"unavailable"`. Read properties and complete geometry in the callback. Return `view.geometry` inside the context for later scoped reads via `:count()` and `:get(i)`. Optional `align(state,delta_seconds,context)` continues motion for up to 50 ms and can also decline. Simulation must always return valid kinematics. Throws and invalid kinematics isolate the model until explicit registration. Use only the callback arguments. External effects cannot be rolled back.
+
+The source checkout includes examples in `examples/slice5/` (`acceleration.lua`, `geometry.lua`, `keyboard.lua`, `click.lua`, `mixed.lua`) and directed checks in `tests/slice5/README.md`.
+
+### Recovery and input
+
+Initial admission and explicit resume allow five attempts in 4 seconds. On transport loss after play, `on_connection_lost(reason, context)` reports whether recovery is underway in `context.retrying`. Ordinary automatic admission allows nine attempts in 8 seconds from detection. Confirmation stops retries and starts a separate 5-second synchronization wait. Pongs can keep the 4-second transport watchdog alive while synchronization still fails with `sync_timeout`.
+
+After 500 ms without world progress, the SDK suspends gameplay and attempts one stop for a safe, active direction. A missing player or a confirmed sequence conflict also suspends control. The world may remain visible. A sequence conflict permits one bounded transfer to a new epoch. The server may keep moving the avatar until it receives fresh input.
+
+`loci.get_input_revision()` returns `nil` whenever `get_my_entity()` is unavailable. Each return to play publishes a fresh opaque value before callbacks. Compare it only for equality. Reading it has no side effects. A game that sends only input changes can miss an interruption and recovery inside one `update` if it checks only the player.
+
+```lua
+-- Keep last_revision across frames. Run this after loci.update(dt).
+local revision = loci.get_input_revision()
+if revision and controls_enabled and (revision ~= last_revision or direction_changed) then
+    local dx, dy = read_current_direction() -- include (0, 0) on release
+    loci.send_move(dx, dy)
+    last_revision = revision
+end
+```
+
+Combine this check with any resample requested by `on_reconnected`. Recovery on the same binding can be silent. Never replay a saved direction or a discrete action. The source checkout includes recovery contract and UDP instructions in `tests/slice3/README.md`.
 
 ---
 
@@ -138,11 +194,11 @@ loci.send_action_scaled(2, 0.6, 0.0)
 
 ## Network Telemetry & Localhost Validation (`tc`/`netem`)
 
-The SDK provides high-precision, **Zero-GC** network telemetry to measure RTT, RFC 3550 Jitter, Packet Loss %, and Snapshot Arrival Frequency (Hz).
+The SDK measures RTT in ms from correlated Pongs, subtracting server hold once. Check `loci.get_network_stats().rtt_available`. The 7,200-row CSV ring leaves unavailable RTT and jitter blank. Jitter tracks absolute RTT changes with weight 1/16. Estimated loss compares committed snapshots with the inclusive tick span since the first commit. Lower replication frequency also creates gaps. Inspect `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` and `diagnostic` in network stats. Keep the fixed 50 ms LAN delay or enable `loci.netcode.adaptive_interpolation = true` for 66–120 ms.
 
 * **F3**: Toggle on-screen debug HUD (`[REDE] Ping: 42ms (min: 35 | max: 85) | Jitter: 8.2ms | Loss: 1.2% | Tick: 30.1 Hz`).
 * **F4**: Export raw CSV log to `logs/network_stats_<timestamp>.csv`.
-* **Export on Exit**: Automatically flushed via `loci.quit()`.
+* **Export on Exit**: Enable `loci.netcode.auto_export_csv_on_quit` before `loci.quit()`.
 
 ### Localhost Simulation (Linux `tc`/`netem`)
 
