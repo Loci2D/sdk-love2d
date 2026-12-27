@@ -18,6 +18,8 @@
 - `loci.update(dt)`: **MUST** be called every frame inside `love.update(dt)`. It processes all network packets, handles entity interpolation, and runs the automatic reconnection watchdog.
 
 ### 2. State Access
+Keep entity and obstacle IDs, callback keys and snapshot ticks as returned. Values through `9007199254740991` are Lua numbers. Larger values are decimal strings through `18446744073709551615`. Preserve them in storage and lookups, including owner IDs. Avoid `tonumber` on large IDs and raw `<` on mixed types.
+
 - `loci.get_entities()`: Returns a table of all entities currently visible to the client.
 - `loci.get_entities_by_blueprint(blueprint_name)`: Filters active entities by blueprint name.
 - `loci.get_entities_by_type(entity_type)`: Filters active entities by normalized type (`"player"`, `"npc"`, `"prop"`, `"projectile"`), sorted by `id`.

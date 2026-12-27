@@ -35,9 +35,9 @@ sdk-love2d/
 
 ## Como Funciona a Carga de Protocolo
 
-O `loci_client.lua` foi desenvolvido com tolerância máxima a falhas de ambiente:
-1. **Parser Puro (`protoc.lua`):** Permite ler e registrar schemas `.proto` diretamente em tempo de execução sem ferramentas de compilação adicionais instaladas.
-2. **Descritor Pré-compilado (`game_packets.pb`):** Se o parser dinâmico não estiver disponível, o SDK carrega diretamente o descritor binário via `pb.loadfile()`.
+Os dois formatos exigem o módulo nativo `pb`. O SDK procura primeiro `game_packets.proto` e usa `game_packets.pb` quando o texto está ausente. Informe um diretório em `base_path` para limitar a busca a ele. O descritor selecionado deve atender ao contrato da v0.7.1 mesmo para servidores antigos. Se o schema estiver ausente ou for incompatível, `connect` e `resume` retornam `false` antes de enviar dados ou alterar a sessão atual. Corrija o caminho e tente de novo.
+
+IDs de entidades e obstáculos, chaves de callbacks e ticks de snapshots são números até `9007199254740991` e strings decimais canônicas acima desse limite até `18446744073709551615`. Preserve essas chaves. Converter uma string grande com `tonumber` pode fazer dois IDs diferentes parecerem iguais. Consulte os [testes do Slice 1](tests/slice1/README.md) no repositório.
 
 ---
 
