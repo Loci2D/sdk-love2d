@@ -14,7 +14,7 @@ if capture=="on" then
         local values={}
         for k,v in pairs(fields) do
             local value=type(v)=="number" and string.format("%.17g",v) or tostring(v)
-            assert(value:match("^[%w_.%+%-]+$"))
+            assert(value:match("^[%w_.:%+%-]+$"))
             values[#values+1]=k.."="..value
         end
         table.sort(values)
