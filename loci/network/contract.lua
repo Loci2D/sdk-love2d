@@ -76,6 +76,57 @@ local enums = {
     ObstacleShape = {"OBSTACLE_AABB", "OBSTACLE_CIRCLE"},
 }
 
+-- The native decoder accepts a valid prefix followed by a truncated tag.
+-- Check framing through each known nested message before allowing effects.
+-- Read tags and lengths as uint32. Skip uint64 values without converting
+-- them to Lua numbers (the private codec handles their exact values).
+local function varint(data, pos, limit, wide)
+    local value, factor = 0, 1
+    for n = 1, (wide and 10 or 5) do
+        if pos > limit then return end
+        local byte = data:byte(pos)
+        if (n == 10 and byte > 1) or (not wide and n == 5 and byte > 15) then return end
+        if not wide then value = value + (byte % 128) * factor end
+        pos, factor = pos + 1, factor * 128
+        if byte < 128 then return pos, value end
+    end
+end
+
+local function framed(fields, data, pos, limit)
+    while pos <= limit do
+        local tag
+        pos, tag = varint(data, pos, limit)
+        if not pos or tag < 8 then return false end
+        local spec = fields[math.floor(tag / 8)]
+        local kind = spec and spec[2]
+        local wire = tag % 8
+        if kind then
+            local nested = messages[kind] or kind == "string" or kind == "bytes"
+            if wire ~= (nested and 2 or 0) then return false end
+        end
+        if wire == 0 then
+            local value
+            pos, value = varint(data, pos, limit, not kind or kind == "uint64")
+            if not pos or (enums[kind] and not enums[kind][value+1]) then return false end
+        elseif wire == 2 then
+            local size
+            pos, size = varint(data, pos, limit)
+            if not pos or size > limit - pos + 1 then return false end
+            if messages[kind] and not framed(messages[kind], data, pos, pos+size-1) then return false end
+            pos = pos + size
+        elseif wire == 1 or wire == 5 then
+            pos = pos + (wire == 1 and 8 or 4)
+        else
+            return false
+        end
+    end
+    return pos == limit + 1
+end
+
+function contract.framed(name, data)
+    return framed(messages[name], data, 1, #data)
+end
+
 function contract.validate(pb)
     for name, entries in pairs(enums) do
         local full = ".loci2d." .. name

@@ -13,6 +13,8 @@ local obstacle_mod = require(prefix .. "obstacle")
 local clock = require(prefix .. "clock")
 local protocol_mod = require(prefix .. "network.protocol")
 local session = require(prefix .. "network.session")
+local snapshots = require(prefix .. "network.snapshots")
+local geometry = require(prefix .. "network.geometry")
 local buffer_mod = require(prefix .. "netcode.buffer")
 local interp_mod = require(prefix .. "netcode.interpolation")
 local pred_mod = require(prefix .. "netcode.prediction")
@@ -148,7 +150,7 @@ function loci.set_prediction_handler(fn)
 end
 
 function loci.get_snapshot_buffer()
-    return loci._snapshot_buffer
+    return buffer_mod.copy(loci._snapshot_buffer)
 end
 
 function loci.get_session_token()
@@ -253,7 +255,7 @@ function loci.send_move(dir_x, dir_y)
     a.fresh_input = false
 
     -- Immediate local velocity update for client prediction (Phase 2 - ADR 0001)
-    if loci.netcode and loci.netcode.prediction_enabled and loci.my_entity_id then
+    if loci.netcode and loci.netcode.prediction_enabled and loci.my_entity_id and not geometry.blocked(a) then
         local my_ent = loci.entities[loci.my_entity_id]
         if my_ent then
             pred_mod.update_immediate_velocity(my_ent, dx, dy, loci.netcode.default_move_speed)
@@ -375,7 +377,11 @@ function loci.update(dt)
     local owner = loci._active
     for _, entity in pairs(loci.entities) do
         if loci.my_entity_id and entity.id == loci.my_entity_id then
-            if loci.netcode and loci.netcode.prediction_enabled then
+            if geometry.blocked(owner) then
+                entity.x, entity.y = entity.server_x, entity.server_y
+                entity.vx, entity.vy = entity.server_vx, entity.server_vy
+                entity._error_x, entity._error_y = 0, 0
+            elseif loci.netcode and loci.netcode.prediction_enabled then
                 local revision = owner.revision
                 local valid = pred_mod.predict_local_player(entity, loci, dt, tick_rate, prediction_starved)
                 if owner ~= loci._active or revision ~= owner.revision then break end
@@ -401,9 +407,12 @@ local function sorted_ids(map)
 end
 
 local function validate_properties(props)
+    local keys = {}
     for _, prop in ipairs(props or {}) do
         if type(prop) ~= "table" then return false end
-        if prop.key ~= nil and type(prop.key) ~= "string" then return false end
+        local key = prop.key == nil and "" or prop.key
+        if type(key) ~= "string" or keys[key] then return false end
+        keys[key] = true
     end
     return true
 end
@@ -415,6 +424,7 @@ local function validate_world(state)
         if type(raw) ~= "table" then return false end
         local id = ids.normalize(raw.id)
         if not id or id == 0 or seen_entities[id] then return false end
+        if not entity_mod.normalize_entity_type(raw.entity_type or 0) then return false end
         if not validate_properties(raw.properties) then return false end
         seen_entities[id] = true
     end
@@ -435,11 +445,9 @@ end
 -- Resolve against this entire full state, never an old entity table. Once
 -- resolved even a legacy name binding is pinned to its original player ID.
 local function resolve_player(a, entities)
-    local seen, player = {}, nil
+    local player
     for _, raw in ipairs(entities or {}) do
         local id = ids.normalize(raw.id)
-        if not id or id == 0 or seen[id] then return false end
-        seen[id] = true
         if entity_mod.normalize_entity_type(raw.entity_type or 0) == "player" then
             if a.id == id then
                 player = id
@@ -452,9 +460,77 @@ local function resolve_player(a, entities)
     return true, player
 end
 
+local function notifications()
+    local events = {}
+    local function queue(fn, ...)
+        if fn then events[#events+1] = {fn = fn, n = select("#", ...), ...} end
+    end
+    return events, queue
+end
+
+local function dispatch_events(a, revision, committed, live, events)
+    for _, event in ipairs(events) do
+        if loci._active ~= a or revision ~= a.revision or committed ~= loci._last_state_tick
+            or live ~= a.geometry.live then break end
+        local ok = pcall(event.fn, unpack(event, 1, event.n))
+        loci._settle()
+        if not ok and event.fn == loci.on_entity_despawned then
+            print("[Warning] on_entity_despawned callback error")
+        end
+    end
+end
+
+function loci._apply_obstacles(list, queue)
+    queue = queue or function() end
+    local function obstacle_changed(...) queue(loci.on_obstacle_property_changed, ...) end
+    -- Ingest and diff static obstacles
+    local new_obstacles = {}
+    for _, raw_obs in ipairs(list) do
+        local obs_id = assert(ids.normalize(raw_obs.id or 0))
+        local obs = loci.obstacles[obs_id]
+        local is_new = false
+        if not obs then
+            is_new = true
+            obs = obstacle_mod.new_obstacle(obs_id, raw_obs.blueprint)
+        end
+
+        obstacle_mod.apply_snapshot(obs, raw_obs)
+        entity_mod.sync_properties(obs, raw_obs.properties, is_new, obstacle_changed)
+
+        if is_new then
+            loci.obstacles[obs_id] = obs
+            loci._obstacles_list_cache = nil
+            if loci.on_obstacle_spawned then
+                queue(loci.on_obstacle_spawned, obs)
+            end
+        end
+
+        new_obstacles[obs_id] = true
+    end
+
+    -- Destroy obstacles not in the new state
+    for _, id in ipairs(sorted_ids(loci.obstacles)) do
+        local obs = loci.obstacles[id]
+        if not new_obstacles[id] then
+            if loci.on_obstacle_destroyed then
+                queue(loci.on_obstacle_destroyed, id, obs)
+            end
+            loci.obstacles[id] = nil
+            loci._obstacles_list_cache = nil
+        end
+    end
+end
+
+function loci._publish_obstacles(a, list)
+    local events, queue = notifications()
+    loci._apply_obstacles(list, queue)
+    dispatch_events(a, a.revision, loci._last_state_tick, a.geometry.live, events)
+end
+
 function loci._handle_world_state(state, ack, received, processed)
     local a = loci._active
-    if not a or state.is_delta then return end
+    if not a or (state.is_delta and not a.delta) then return end
+    if a.versioned and state.obstacles and #state.obstacles > 0 then return end
     local now = processed or state._receive_time or loci._now()
     local tick, timestamp
     if state.tick ~= nil then
@@ -466,6 +542,12 @@ function loci._handle_world_state(state, ack, received, processed)
         if not timestamp then return end
     end
     if not validate_world(state) then return end
+    if state.is_delta then
+        local base = ids.normalize(state.baseline_tick or 0)
+        if not tick or not base or base == 0 or not ids.compare_ids(base, tick) then return end
+        state.baseline_tick = base
+    end
+    if not snapshots.consistent(a, tick, ack) then return end
 
     -- Feed NetworkStats telemetry (PR #2)
     if loci.network_stats then
@@ -481,6 +563,8 @@ function loci._handle_world_state(state, ack, received, processed)
     if tick and loci._last_state_tick and not ids.compare_ids(loci._last_state_tick, tick) then
         return
     end
+    local dynamic, category = snapshots.materialize(a, state, tick, now)
+    if not dynamic then return category end
     local valid, player = resolve_player(a, state.entities)
     if not valid then
         if player then session.fail(loci, a, player) end
@@ -489,14 +573,13 @@ function loci._handle_world_state(state, ack, received, processed)
     a.id = a.id or player
     if not session.world(loci, a, tick, player, ack, received or now, now) then return end
 
+    snapshots.commit(a, dynamic, tick)
+    geometry.anchor(a, state, now)
+
     -- Collect notifications during ingestion so every handler observes the
     -- new world and a reentrant disconnect cannot resume a stale commit.
-    local events = {}
-    local function queue(fn, ...)
-        if fn then events[#events+1] = {fn = fn, n = select("#", ...), ...} end
-    end
+    local events, queue = notifications()
     local function changed(...) queue(loci.on_property_changed, ...) end
-    local function obstacle_changed(...) queue(loci.on_obstacle_property_changed, ...) end
 
     -- Store globals with auto-type casting
     loci.globals = {}
@@ -532,7 +615,7 @@ function loci._handle_world_state(state, ack, received, processed)
     end
 
     -- Match state synchronization
-    if state.match_state ~= nil then
+    if tick or state.match_state ~= nil then
         local state_map = { MATCH_PAUSED = "paused", MATCH_ENDED = "ended", [0] = "running", [1] = "paused", [2] = "ended" }
         local new_state = state_map[state.match_state] or "running"
         local new_winner = state.match_winner or ""
@@ -548,6 +631,7 @@ function loci._handle_world_state(state, ack, received, processed)
     -- Ingest and diff entities
     local new_entities = {}
     local continuing_player = player == loci.my_entity_id and player or nil
+    local blocked = geometry.blocked(a)
 
     if state.entities then
         for _, raw_ent in ipairs(state.entities) do
@@ -560,25 +644,26 @@ function loci._handle_world_state(state, ack, received, processed)
                 is_new = true
                 ent = entity_mod.new_entity(entity_id, name, raw_ent.entity_type or 0)
             else
-                if name and name ~= "" and (rawget(ent, "name") ~= name or rawget(ent, "blueprint") ~= name) then
+                if tick or (name and name ~= "") then
                     ent.name = name
                     ent.blueprint = name
                 end
-                if not state.is_delta or raw_ent.entity_type ~= nil then
-                    ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type or 0) or "unknown"
-                end
+                ent.entity_type = entity_mod.normalize_entity_type(raw_ent.entity_type or 0) or "unknown"
             end
 
             local radius_bits = raw_ent.radius_bits or 0
             ent.radius = radius_bits > 0 and entity_mod.bits_to_float(radius_bits) or nil
 
-            -- Update Transform
-            if raw_ent.position then
+            -- Reset all four authoritative components together. Never seed a
+            -- delta from the presentation or from the live prediction hook.
+            ent._presentation_x, ent._presentation_y = nil, nil
+            if raw_ent.position or tick then
+                raw_ent.position = raw_ent.position or {}
                 local nx = entity_mod.bits_to_float(raw_ent.position.x_bits)
                 local ny = entity_mod.bits_to_float(raw_ent.position.y_bits)
                 ent.server_x = nx
                 ent.server_y = ny
-                if is_new or (entity_id == player and not continuing_player) then
+                if is_new or (entity_id == player and (not continuing_player or blocked)) then
                     ent.x = nx
                     ent.y = ny
                 elseif entity_id == continuing_player and loci.netcode and loci.netcode.prediction_enabled then
@@ -590,7 +675,8 @@ function loci._handle_world_state(state, ack, received, processed)
             end
 
             -- Update Velocity (for interpolation, and timeout-cleared fallback until input resyncs)
-            local is_local_predicted = entity_id == continuing_player and loci.netcode and loci.netcode.prediction_enabled
+            local is_local_predicted = entity_id == continuing_player and not blocked
+                and loci.netcode and loci.netcode.prediction_enabled
             local mirror_server_vel = (not is_local_predicted) or (loci._active_move_cleared_by_timeout == true and (loci._active_move_dx or 0) == 0 and (loci._active_move_dy or 0) == 0)
 
             if raw_ent.velocity then
@@ -643,44 +729,7 @@ function loci._handle_world_state(state, ack, received, processed)
         end
     end
 
-    -- Ingest and diff static obstacles
-    local new_obstacles = {}
-    if state.obstacles then
-        for _, raw_obs in ipairs(state.obstacles) do
-            local obs_id = assert(ids.normalize(raw_obs.id or 0))
-            local obs = loci.obstacles[obs_id]
-            local is_new = false
-            if not obs then
-                is_new = true
-                obs = obstacle_mod.new_obstacle(obs_id, raw_obs.blueprint)
-            end
-
-            obstacle_mod.apply_snapshot(obs, raw_obs)
-            entity_mod.sync_properties(obs, raw_obs.properties, is_new, obstacle_changed)
-
-            if is_new then
-                loci.obstacles[obs_id] = obs
-                loci._obstacles_list_cache = nil
-                if loci.on_obstacle_spawned then
-                    queue(loci.on_obstacle_spawned, obs)
-                end
-            end
-
-            new_obstacles[obs_id] = true
-        end
-    end
-
-    -- Destroy obstacles not in the new state
-    for _, id in ipairs(sorted_ids(loci.obstacles)) do
-        local obs = loci.obstacles[id]
-        if not new_obstacles[id] then
-            if loci.on_obstacle_destroyed then
-                queue(loci.on_obstacle_destroyed, id, obs)
-            end
-            loci.obstacles[id] = nil
-            loci._obstacles_list_cache = nil
-        end
-    end
+    if not a.versioned then loci._apply_obstacles(state.obstacles or {}, queue) end
 
     -- Process transient action broadcasts
     if state.actions then
@@ -698,22 +747,15 @@ function loci._handle_world_state(state, ack, received, processed)
     end
 
     -- Record snapshot in circular buffer for remote entity interpolation (Phase 1 - ADR 0001)
-    buffer_mod.record_snapshot(loci._snapshot_buffer, tick, now, loci.entities, loci._max_snapshot_history or 20)
+    buffer_mod.record_snapshot(loci._snapshot_buffer, tick, now, loci.entities, loci._max_snapshot_history or 20, state.obstacles_version or 0)
 
     local notify = session.publish(loci, a, player)
-    local revision, committed = a.revision, loci._last_state_tick
+    local revision, committed, live = a.revision, loci._last_state_tick, a.geometry.live
     if notify and loci.on_reconnected then
         pcall(loci.on_reconnected, player)
         loci._settle()
     end
-    for _, event in ipairs(events) do
-        if loci._active ~= a or revision ~= a.revision or committed ~= loci._last_state_tick then break end
-        local ok = pcall(event.fn, unpack(event, 1, event.n))
-        loci._settle()
-        if not ok and event.fn == loci.on_entity_despawned then
-            print("[Warning] on_entity_despawned callback error")
-        end
-    end
+    dispatch_events(a, revision, committed, live, events)
 end
 
 -- ============================================================================

@@ -2,6 +2,7 @@
 -- retirement. Failed handoffs and canceled local queues have no ordinal.
 local ext = ...
 local loci = require("loci")
+loci._capabilities = 0 -- Preserve the full-state control.
 local transport = require("loci.network.transport")
 local schema = require("loci.network.schema")
 local ids = require("loci.uint64")

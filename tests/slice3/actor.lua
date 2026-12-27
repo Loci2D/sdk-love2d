@@ -1,6 +1,7 @@
 -- One fresh Lua process per restart. Credentials travel only via the private pipe.
 local port, path = ...
 local sdk = require("loci")
+sdk._capabilities = 0 -- Preserve the full-state control.
 local now, restored, lost, failure = 0, 0, 0, "-"
 sdk._clock = require("loci.clock").new(function() return now end)
 sdk.on_connection_failed = function(code) failure = code end

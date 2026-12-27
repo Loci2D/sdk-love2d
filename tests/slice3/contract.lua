@@ -1,6 +1,7 @@
 -- Virtual connected peers. All times are monotonic seconds within a case.
 local ext = ...
 local sdk = require("loci")
+sdk._capabilities = 0 -- Preserve the full-state control.
 local transport = require("loci.network.transport")
 local simulator = require("loci.network.simulator")
 local ids = require("loci.uint64")

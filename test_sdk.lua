@@ -5,6 +5,7 @@ package.path = package.path .. ";./?.lua;./lib/?.lua"
 package.cpath = package.cpath .. ";./lib/?.so;./lib/?.dylib;./lib/?.dll;./?.so;./?.dylib;./?.dll;/usr/local/lib/lua/5.1/?.so"
 
 local loci = require("loci_client")
+loci._capabilities = 0 -- Preserve the full-state control.
 
 -- Even the pure Lua pass drives the real admission router. Only replace the
 -- binary codec when pb is unavailable, and keep the virtual peer connected.

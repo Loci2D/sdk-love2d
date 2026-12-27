@@ -8,11 +8,14 @@ local protocol = require(prefix .. "network.protocol")
 local transport = require(prefix .. "network.transport")
 local simulator = require(prefix .. "network.simulator")
 local sequence = require(prefix .. "network.sequence")
+local snapshots = require(prefix .. "network.snapshots")
+local geometry = require(prefix .. "network.geometry")
 local session = {}
 local exceptional = "SEQUENCE_RECOVERY"
 
 -- Never forward a peer's free-form text, codec error or callback exception.
 local failures = {
+    obstacle_sync_failed = {"obstacles", "Obstacle synchronization failed"},
     incompatible_server = {"admission", "Server does not support the requested identity policy"},
     join_rejected = {"admission", "Admission rejected"},
     join_timeout = {"admission", "No admission response"},
@@ -57,9 +60,17 @@ local function cancel(ctx)
     end
 end
 
+local function discard_world(a)
+    snapshots.discard(a)
+    geometry.discard(a)
+end
+
 local function retire(ctx)
     local a, b = ctx._active, ctx._candidate
-    if a then a.tick = ctx._last_state_tick end
+    if a then
+        a.tick = ctx._last_state_tick
+        discard_world(a)
+    end
     if a and b and a.udp == b.udp then
         -- The shared socket was polled into A's queue. Keep only deliveries
         -- that were already eligible for the surviving borrower.
@@ -135,6 +146,8 @@ local function capture(ctx, options, resume)
     end
     return {
         host = host, port = port, name = name, path = path, rate = rate,
+        -- Internal selection, captured once for all retries. Legacy never opts in.
+        mask = policy == "legacy" and 0 or (ctx._capabilities or 3),
         room = room, epoch = 0, invite = invite or "", token = token, policy = policy,
         operation = token == "" and "initial" or "explicit_resume", known = known,
         ctx = ctx, generation = {}, netcode = ctx.netcode, inbound = {}, outbound = {}, state = "JOIN_PENDING",
@@ -146,7 +159,7 @@ local function join(ctx, b, now)
     b.next_join = now + (b.attempts == 1 and .25 or b.attempts == 2 and .5 or 1)
     return protocol.send_intent(ctx, b, {join = {
         player_name = b.name, schema_version = ctx.SCHEMA_VERSION,
-        session_token = b.token, access_token = b.invite, client_capabilities = 0,
+        session_token = b.token, access_token = b.invite, client_capabilities = b.mask,
     }})
 end
 
@@ -238,6 +251,7 @@ local function promote(ctx, b, response, profile, now)
         state = "AWAITING_STATE", operation = b.operation, profile = profile,
         host = b.host, port = b.port, name = b.name, path = b.path, token = token,
         room = room, epoch = epoch, id = id,
+        mask = b.mask, versioned = b.mask % 2 == 1, delta = b.mask >= 2,
         udp = b.udp, codec = b.codec, netcode = ctx.netcode,
         inbound = {}, outbound = {}, sent = same and known.sent or {},
         notify = b.operation == "auto_reconnect" or b.lost
@@ -254,6 +268,13 @@ local function promote(ctx, b, response, profile, now)
     ctx._reset_world()
     ctx.server_tick_rate = b.rate
     ctx._last_state_tick = tick
+    if old then discard_world(old) end
+    snapshots.reset(a, same and known)
+    geometry.reset(a, same and known)
+    if a.geometry.live then
+        local restored = a.codec.decode("loci2d.WorldState", a.geometry.live.payload)
+        ctx._apply_obstacles(restored.obstacles or {})
+    end
     ctx._active_move_cleared_by_timeout = b.operation == "auto_reconnect"
     activity(ctx, a, "confirmation", now)
     ctx._last_heartbeat_time = now
@@ -294,7 +315,7 @@ local function recover(ctx, a, purpose, now)
         host = a.host, port = a.port, session_token = a.token,
         compatibility = a.profile == "SCOPED_ID" and "strict" or "legacy",
     }, true)
-    b.started, b.operation, b.codec = now, purpose, a.codec
+    b.started, b.operation, b.codec, b.mask = now, purpose, a.codec, a.mask
     if purpose == exceptional then
         b.udp = transport.create_udp(b.host, b.port)
         if not b.udp then return end
@@ -374,12 +395,14 @@ local function expire(ctx, now, events)
         local admission = b and b.deadline or math.huge
         local watchdog = a and a.watchdog or math.huge
         local sync = a and a.sync_deadline or math.huge
-        local earliest = math.min(watchdog, sync, admission)
+        local pending = a and a.geometry.pending
+        local obstacles = pending and pending.repair.deadline or math.huge
+        local earliest = math.min(watchdog, sync, obstacles, admission)
         local stall = (a and a.state == "READY" and a.committed) and (a.committed + .5) or math.huge
         local failed = false
         if now >= stall and stall < earliest then
             -- A pause can span terminal deadlines. Never replay a missed stop.
-            if now < watchdog and now < stall + 5 and protocol.playable(a)
+            if now < watchdog and now < obstacles and now < stall + 5 and protocol.playable(a)
                 and (ctx._active_move_dx ~= 0 or ctx._active_move_dy ~= 0) then
                 a.outbound = simulator.filter(a.outbound, function(item) return not item.gameplay end)
                 local token = {}
@@ -396,15 +419,20 @@ local function expire(ctx, now, events)
             if not failed and ctx._active == a then
                 wait_for_state(ctx, a, "STATE_STALLED", stall)
                 sync = a.sync_deadline
-                earliest = math.min(watchdog, sync, admission)
+                earliest = math.min(watchdog, sync, obstacles, admission)
             end
         end
         if not failed then
-            if now < earliest then break end
-            if watchdog <= sync and watchdog <= admission then
+            if now < earliest then
+                if a then snapshots.expire(a, now) end
+                break
+            end
+            if earliest == watchdog then
                 events[#events+1] = lost(ctx, a, b, now, watchdog == admission)
-            elseif sync <= admission then
+            elseif earliest == sync then
                 events[#events+1] = failure(ctx, a, "sync_timeout")
+            elseif earliest == obstacles then
+                events[#events+1] = failure(ctx, a, "obstacle_sync_failed")
             else
                 events[#events+1] = failure(ctx, b, "join_timeout")
             end
@@ -457,8 +485,33 @@ function session.dispatch(ctx, data, udp, received)
     end
     if not a or not protocol.in_scope(a, packet) then return end
     local receipt = received and received.received or now
-    if packet.world_state then
-        return ctx._handle_world_state(packet.world_state, protocol.movement_ack(packet, a.profile), receipt, now)
+    if packet.obstacle_sync then
+        local credit, complete = geometry.chunk(a, packet.obstacle_sync, #data, now)
+        if credit == "overflow" then return session.fail(ctx, a, "obstacle_sync_failed") end
+        if credit then activity(ctx, a, "obstacle", now) end
+        if complete then ctx._publish_obstacles(a, complete) end
+        return
+    end
+    if packet.world_state or packet.world_state_fragment then
+        local ack = protocol.movement_ack(packet, a.profile)
+        local world = packet.world_state
+        if not world then
+            local category, deadline
+            world, category, deadline = snapshots.fragment(a, packet.world_state_fragment, ack, now)
+            if category then activity(ctx, a, category, now) end
+            if not world then return end
+            now = session.settle(ctx)
+            if a ~= ctx._active or now >= deadline then return end
+        elseif a.delta and #data > 1200 then
+            return
+        end
+        local category = ctx._handle_world_state(world, ack, receipt, now)
+        if category then
+            activity(ctx, a, category, now)
+            local ok, err = protocol.request(a, a.keyframe, now)
+            if not ok and err == "sequence_unavailable" then session.fail(ctx, a, err) end
+        end
+        return
     end
     if packet.pong then
         local event = protocol.consume_pong(a, packet.pong, receipt, now)
@@ -498,7 +551,12 @@ function session.update(ctx, now)
     now = session.settle(ctx)
     if a and a == ctx._active then
         protocol.prune(a, now)
-        if now >= ctx._last_heartbeat_time + ctx.netcode.heartbeat_interval then
+        local pending = a.geometry.pending
+        local ok, err = protocol.request(a, a.keyframe, now)
+        if ok and pending then ok, err = protocol.request(a, pending.repair, now) end
+        if err == "sequence_unavailable" then return session.fail(ctx, a, err) end
+        local interval = a.delta and .15 or ctx.netcode.heartbeat_interval
+        if now >= ctx._last_heartbeat_time + interval then
             ctx._last_heartbeat_time = now
             ctx._send_intent({ping = {}})
         end
