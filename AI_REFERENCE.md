@@ -12,8 +12,10 @@
 
 ### 1. Connection Lifecycle & Session Resume
 - `loci.connect(ip, port, player_name, [base_path], [tick_rate], [session_token])`: Connects to the server (and optionally resumes an existing session if `session_token` is provided).
-- `loci.resume(ip, port, [player_name], [session_token])`: Reconnects over a new UDP socket using the stored (or provided) `session_token` so the player reclaims their existing entity, team, and score without spawning a clone.
-- `loci.get_session_token()` / `loci.set_session_token(token)`: Gets or sets the active session resume token.
+- `loci.resume(ip, port, [player_name], [session_token], [base_path], [tick_rate])` reuses a known binding's socket, credential and resolved room for the same destination. Supply the name when starting without a known binding.
+- `loci.connect_with(options)` and `loci.resume_with(options)` take `host`, `port`, `player_name`, optional `base_path`, `tick_rate`, `room_id`, `access_token` (invite), `session_token` and `compatibility`. The default `"strict"` requires a scoped authoritative player ID. Only explicit `"legacy"` permits a unique exact PLAYER name match when the ID is unavailable.
+- All four calls return `true` on local startup or `false, code` on local failure. An old session can remain playable until the new handshake confirms. Wait for the new binding's matching player before sending gameplay. An uncertain scoped resume remains blocked pending the later Pong implementation.
+- `loci.get_room_id()` returns the confirmed room or nil. Persist session credentials per host, port and resolved room. `loci.get_session_token()` returns the active token, otherwise a staged token. `loci.set_session_token(token)` stages or clears a credential for the next explicit operation. Keep invites separate and never log either value.
 - `loci.disconnect(reason)`: Disconnects gracefully and invalidates the current `session_token`.
 - `loci.update(dt)`: **MUST** be called every frame inside `love.update(dt)`. It processes all network packets, handles entity interpolation, and runs the automatic reconnection watchdog.
 
@@ -73,8 +75,9 @@ The developer must assign functions to these callbacks to react to server events
 - `loci.on_action_cast = function(entity, ability_id, dir_x, dir_y)`: Fired when an entity successfully casts an ability; preserves any scaled magnitude sent by the caster. Trigger particle effects or sounds here.
 - `loci.on_match_state_changed = function(state, winner)`: `state` is "running", "paused", or "ended".
 - `loci.on_intent_rejected = function(reason)`: Fired if the server denies a client action.
-- `loci.on_connection_lost = function(reason)`: Fired when heartbeat timeout detects connection loss.
-- `loci.on_reconnected = function(entity_id)`: Fired when the player's session is resumed after a drop or socket change.
+- `loci.on_connection_failed = function(code, reason, context)` receives terminal failures. Use the code for policy and `context.session_retained` to check for a surviving binding.
+- `loci.on_connection_lost = function(reason, context)`: Fired when heartbeat timeout detects connection loss.
+- `loci.on_reconnected = function(entity_id)`: Fires once after eligible restoration with the refreshed player available. A fresh join after explicit token expiry has no restoration event.
 
 ## AI Instructions
 When asked to implement a game feature:
