@@ -62,6 +62,19 @@ O SDK publica um tick após validar o snapshot inteiro e integrar os deltas apli
 
 Um snapshot compacto pode chegar antes dos fragmentos da geometria. O SDK mantém visível a última geometria completa, solicita os dados ausentes e pausa a predição que depende de colisões. Os comandos continuam disponíveis enquanto houver controle do jogador. Só uma revisão vazia completa limpa a geometria versionada. Exceder a capacidade ou esgotar a recuperação encerra a sessão com `obstacle_sync_failed` na fase `obstacles`.
 
+### Movimento e predição
+
+Use `loci.send_move(dx, dy)` para escolher uma direção e `loci.send_move(0, 0)` para parar. O SDK repete a direção a cada 100 ms e envia a parada até três vezes em 500 ms, com intervalo mínimo de 30 ms. Para cada clique, chame `local ok, codigo = loci.send_move_to_position(x, y)` uma vez. Passe coordenadas absolutas do mundo entre −32768 e 2147483647/65536. A conversão para I16F16 arredonda para baixo. O retorno verdadeiro indica aceitação local. A perda do destino pode manter o movimento anterior no servidor. A nova decisão cancela comandos pendentes e repetições anteriores. O ACK confirma consumo mesmo com recusa do Lua.
+
+Desenhe com `x, y` e use `vx, vy` físicos por tick para animação. Os quatro campos `server_*` refletem o mesmo snapshot. A câmera e a suavização visual ficam fora da simulação. Configure o `tick_rate` da sala. Com escopo, a predição padrão reconstrói intervalos elegíveis após cada snapshot aplicado. Falta de histórico, tempo incerto ou geometria incompatível podem suspender a predição com os controles ainda disponíveis. Sem escopo, a correção é posicional.
+
+* `loci.set_movement_policy(function(view, input) return true end)` autoriza movimentos independentemente da predição. Retorne um booleano. Erros e respostas inválidas bloqueiam o comando. Passe nil para retirar a política.
+* `loci.set_prediction_handler(fn)` mantém `fn(entity, dx, dy, dt)` apenas na simulação ao vivo. Para replay, migre para `loci.set_prediction_model(model)`. Ambos restauram o padrão com nil. Use `loci.netcode.prediction_enabled = false` para exibir o estado do servidor.
+* O modelo exige `version=1` e `simulate(state,input,dt,context)`. Retorne uma nova tabela com exatamente quatro números finitos `x,y,vx,vy`, em unidades do mundo e unidades **por segundo**. Aplique efeitos apenas para o comando correspondente. Em `continue`, preserve a trajetória sem iniciar direção, destino ou parada. Use `predict_destination=true` só se puder reproduzir o movimento. Escolha um `collision_mode` entre `model` (padrão), `sdk` e `none`.
+* O callback opcional `capture_context(view,input,dt)` retorna dados simples limitados ou `nil,"unavailable"`. Leia as propriedades e a geometria completa na chamada. Inclua `view.geometry` no contexto para leituras históricas via `:count()` e `:get(i)`. O alinhamento opcional `align(state,delta_seconds,context)` continua a trajetória por até 50 ms e também aceita recusa explícita. A simulação sempre exige cinemática válida. Exceções e resultados cinemáticos inválidos isolam o modelo até novo registro. Use apenas os argumentos fornecidos. Efeitos externos são irreversíveis.
+
+Veja os exemplos de [aceleração](examples/slice5/acceleration.lua), [geometria histórica](examples/slice5/geometry.lua), [teclado](examples/slice5/keyboard.lua), [clique](examples/slice5/click.lua) e [controle misto](examples/slice5/mixed.lua) e os [testes dirigidos](tests/slice5/README.md).
+
 ### Recuperação e controles
 
 A admissão inicial e a retomada explícita permitem cinco tentativas em 4 segundos. Depois que o jogador já pôde jogar, uma perda de transporte dispara `on_connection_lost(reason, context)`. Consulte `context.retrying` para saber se a recuperação está em andamento. A reconexão automática comum admite nove tentativas em 8 segundos a partir da detecção. A confirmação encerra as tentativas e abre uma janela independente de 5 segundos para sincronizar. Pongs podem manter o transporte ativo além dos 4 segundos do watchdog e ainda assim ocorrer `sync_timeout`.
@@ -181,11 +194,11 @@ loci.send_action_scaled(2, 0.6, 0.0)
 
 ## Telemetria de Rede e Validação Localhost (`tc`/`netem`)
 
-O SDK inclui telemetria de alta precisão e **Zero-GC** para medição de RTT, Jitter (RFC 3550), Perda de Pacotes e Frequência de Snapshots (Hz).
+O SDK mede o RTT em ms por Pong correlacionado e desconta uma vez o tempo de processamento do servidor. Confira `loci.get_network_stats().rtt_available`. O CSV mantém 7.200 registros e deixa RTT e jitter em branco quando indisponíveis. O jitter usa a variação absoluta do RTT com peso 1/16. A perda estimada compara snapshots aplicados com ticks esperados desde o primeiro, incluindo as duas pontas. Publicações menos frequentes também produzem lacunas. Consulte `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` e `diagnostic` nas estatísticas. Mantenha 50 ms fixos em LAN ou ative `loci.netcode.adaptive_interpolation = true` para 66 a 120 ms.
 
 * **F3**: Alterna a exibição do HUD em tela (`[REDE] Ping: 42ms (min: 35 | max: 85) | Jitter: 8.2ms | Loss: 1.2% | Tick: 30.1 Hz`).
 * **F4**: Exporta log bruto para `logs/network_stats_<timestamp>.csv`.
-* **Exportação ao Fechar**: Ocorre automaticamente no evento `loci.quit()`.
+* **Exportação ao Fechar**: Ative `loci.netcode.auto_export_csv_on_quit` antes de `loci.quit()`.
 
 ### Simulação em Localhost (Linux `tc`/`netem`)
 

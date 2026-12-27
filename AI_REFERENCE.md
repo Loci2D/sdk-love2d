@@ -62,6 +62,12 @@ Static obstacles (`wall`, destructible `crate`, `trigger` zone) also use an auto
   - `obs:distance_to(other_or_table)` -> number
 
 ### 4. Sending Intents (Client -> Server)
+- `loci.send_move_to_position(x,y)` accepts absolute I16F16 coordinates from −32768 through 2147483647/65536 once per selection. Check `true` or `false,code`. Loss can leave previous server movement active. A new direction, explicit stop or target supersedes previous retries. A movement ACK confirms consumption independently of Lua refusal.
+- Use `loci.set_movement_policy(fn)` for a live boolean authorization check on `fn(view,input)`, including stops and retries. Passing nil removes it. Keep authorization independent of simulation.
+- `loci.set_prediction_handler(fn)` is live-only. For replay select `loci.set_prediction_model({version=1,simulate=fn})`. Either setter with nil restores default physics. Disable simulation with `loci.netcode.prediction_enabled=false`. Configure the room tick rate explicitly. New setters return true or false and a code.
+- Model `simulate(state,input,dt,context)` always returns a fresh table of exactly four finite numbers `x,y,vx,vy`. Model velocities are per second. Use only the supplied inputs. Apply effects conditionally for `direction` (dx,dy), `stop` and opted-in `destination` (x,y). For `continue` evolve existing motion without starting a command. Optional `predict_destination` defaults to false. Choose one `collision_mode` from `model` (default), `sdk` or `none`.
+- Optional `capture_context(view,input,dt)` captures plain trajectory-independent data up to 4 KiB, including references. Use `view.properties`, `tick`, `tick_rate`, `entity_id` and applicable `geometry_version`. Return `view.geometry` inside the context for scoped historical `:count()` and one-based `:get(i)`. Optional `align(state,delta_seconds,context)` continues motion without command effects. Only capture and alignment can return `nil,"unavailable"`. Throws and invalid physics isolate the generation until valid re-registration.
+
 - `loci.send_move(dir_x, dir_y)`: Sends a movement intent. The vector does not need to be normalized.
 - `loci.send_action(ability_id, dir_x, dir_y, [preserve_magnitude])`: Casts an ability aiming in a direction vector. By default (`preserve_magnitude` omitted or `false`), `(dir_x, dir_y)` is normalized to unit length (`1.0`). When `preserve_magnitude` is `true`, magnitudes in `(0, 1]` are preserved and vectors with `len > 1.0` are safely clamped to `1.0`.
 - `loci.send_action_scaled(ability_id, dir_x, dir_y)`: Convenience wrapper for `loci.send_action(ability_id, dir_x, dir_y, true)`. Preserves aim magnitude in `(0, 1]` (clamping `len > 1.0` to `1.0`) for variable-distance / ground-targeted abilities.
@@ -90,7 +96,7 @@ When asked to implement a game feature:
 3. Read game state directly from `loci.get_entities()` and `loci.get_obstacles()` inside `love.draw` to render the game. Do not maintain a separate list of game objects.
 
 ### 6. Network Telemetry & Debugging (ADR / Card Telemetria)
-Zero-GC telemetry monitoring for RTT, RFC 3550 Jitter, Packet Loss %, and Tick Frequency.
+The SDK measures RTT in ms from correlated Pongs, subtracting server hold once. Check `loci.get_network_stats().rtt_available`. The 7,200-row CSV ring leaves unavailable RTT and jitter blank. Jitter tracks absolute RTT changes with weight 1/16. Estimated loss compares committed snapshots with the inclusive tick span since the first commit. Lower replication frequency also creates gaps. Inspect `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` and `diagnostic` in network stats. Keep the fixed 50 ms LAN delay or enable `loci.netcode.adaptive_interpolation = true` for 66–120 ms.
 - `loci.get_ping()` / `loci.get_rtt()` -> number: Current RTT in milliseconds.
 - `loci.get_jitter()` -> number: Current RFC 3550 EWMA jitter in milliseconds.
 - `loci.get_packet_loss()` -> number: Packet loss percentage (0.0 to 100.0).
