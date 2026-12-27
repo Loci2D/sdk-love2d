@@ -5,7 +5,7 @@
 **Compatibility:** `loci2d` v0.6.x+  
 **Architecture Record:** [ADR 0001](../adr/en/0001-client-side-prediction-and-snapshot-interpolation.md)
 
-> **Version scope.** The acceptance status above records the v0.6.x design. Sections 4–5 describe the original interpolation, prediction, smoothing and extension points. For Block 2 see [movement ACKs, live handlers and replayable models](prediction-reconciliation-spec.md) and [WAN quality measurement](wan-validation-spec.md). The proposed [ADR 0007](../adr/en/0007-exact-identifiers-movement-reconciliation-and-prediction-model.md) and [ADR 0008](../adr/en/0008-reusable-wan-validation-and-evidence-integrity.md) await formal approval and implementation. Use the published SDK contract for current integrations.
+> **Version scope.** The acceptance status above records the v0.6.x design. Sections 4–5 describe the original interpolation, prediction, smoothing and extension points. For Block 2 see [movement ACKs, live handlers and replayable models](prediction-reconciliation-spec.md) and [WAN quality measurement](wan-validation-spec.md). The accepted [ADR 0007](../adr/en/0007-exact-identifiers-movement-reconciliation-and-prediction-model.md) and [ADR 0008](../adr/en/0008-reusable-wan-validation-and-evidence-integrity.md) are approved for implementation in a separate branch. Use the published SDK contract for current integrations.
 
 ---
 

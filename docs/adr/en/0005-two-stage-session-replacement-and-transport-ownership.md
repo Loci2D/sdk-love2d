@@ -4,7 +4,7 @@
 
 ## Status
 
-- **Status:** Proposed (Phase 7, Block 2)
+- **Status:** Accepted (Phase 7, Block 2 — implementation pending)
 - **Date:** 2026-12-27 (decision baseline: 2026-12-26)
 - **Amends:** [ADR 0002](0002-netcode-packet-loss-resilience-and-auto-reconnect.md)
 - **Relates to:** [ADR 0004](0004-public-api-authoritative-identity-and-compatibility.md), [ADR 0006](0006-session-state-machine-synchronization-and-notifications.md)

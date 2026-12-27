@@ -4,7 +4,7 @@
 
 ## Status
 
-- **Status:** Proposto (Fase 7, Bloco 2)
+- **Status:** Aceito (Fase 7, Bloco 2 — implementação pendente)
 - **Data:** 2026-12-27
 - **Emenda:** [ADR 0002](0002-resiliencia-a-perda-de-pacotes-e-reconexao-automatica.md), [ADR 0003](0003-confiabilidade-uplink-e-calibracao-horizonte-wifi.md) (isolamento do RNG do simulador de desenvolvimento e regras de relógio monotônico)
 - **Relaciona-se com:** [ADR 0006](0006-maquina-de-estados-de-sessao-sincronizacao-e-notificacoes.md), [ADR 0007](0007-identificadores-exatos-reconciliacao-de-movimento-e-modelo-de-predicao.md), [ADR 0008](0008-validacao-wan-reutilizavel-e-integridade-de-evidencias.md), `loci2d` ADR-0007, `loci2d` ADR-0014

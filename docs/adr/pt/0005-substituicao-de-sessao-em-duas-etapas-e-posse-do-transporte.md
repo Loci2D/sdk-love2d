@@ -4,7 +4,7 @@
 
 ## Status
 
-- **Status:** Proposto (Fase 7, Bloco 2)
+- **Status:** Aceito (Fase 7, Bloco 2 — implementação pendente)
 - **Data:** 2026-12-27 (base de decisão: 2026-12-26)
 - **Emenda:** [ADR 0002](0002-resiliencia-a-perda-de-pacotes-e-reconexao-automatica.md)
 - **Relaciona-se com:** [ADR 0004](0004-api-publica-identidade-autoritativa-e-compatibilidade.md), [ADR 0006](0006-maquina-de-estados-de-sessao-sincronizacao-e-notificacoes.md)

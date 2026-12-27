@@ -1,6 +1,6 @@
 # Prediction and movement reconciliation
 
-**Proposed for Phase 7, Block 2 · Formal approval pending · SDK v0.6.9 is the baseline · Server v0.7.1**
+**Accepted for Phase 7, Block 2 · Implementation pending · SDK v0.6.9 is the baseline · Server v0.7.1**
 
 [ADR 0007](../adr/en/0007-exact-identifiers-movement-reconciliation-and-prediction-model.md) · [ADR 0009](../adr/en/0009-client-determinism-boundary-and-reproducibility.md) · [Delivery plan and K1–K8](phase7-block2-sdk-wan-plan.md) · [Session](session-lifecycle-spec.md) · [Prediction](prediction-reconciliation-spec.md) · [WAN validation](wan-validation-spec.md)
 

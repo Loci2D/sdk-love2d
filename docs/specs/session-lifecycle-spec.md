@@ -1,6 +1,6 @@
 # Session lifecycle and synchronization
 
-**Proposed for Phase 7, Block 2 · Formal approval pending · SDK v0.6.9 is the baseline · Server v0.7.1**
+**Accepted for Phase 7, Block 2 · Implementation pending · SDK v0.6.9 is the baseline · Server v0.7.1**
 
 [ADR 0004](../adr/en/0004-public-api-authoritative-identity-and-compatibility.md) · [ADR 0005](../adr/en/0005-two-stage-session-replacement-and-transport-ownership.md) · [ADR 0006](../adr/en/0006-session-state-machine-synchronization-and-notifications.md) · [ADR 0007](../adr/en/0007-exact-identifiers-movement-reconciliation-and-prediction-model.md) · [ADR 0009](../adr/en/0009-client-determinism-boundary-and-reproducibility.md) · [Delivery plan and K1–K8](phase7-block2-sdk-wan-plan.md) · [Session](session-lifecycle-spec.md) · [Prediction](prediction-reconciliation-spec.md) · [WAN validation](wan-validation-spec.md)
 

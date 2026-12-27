@@ -4,7 +4,7 @@
 
 ## Status
 
-- **Status:** Proposto (Fase 7, Bloco 2)
+- **Status:** Aceito (Fase 7, Bloco 2 — implementação pendente)
 - **Data:** 2026-12-27 (base de decisão: 2026-12-26)
 - **Relaciona-se com:** [ADR 0001](0001-predicao-no-cliente-e-interpolacao-de-snapshots.md), [ADR 0002](0002-resiliencia-a-perda-de-pacotes-e-reconexao-automatica.md), [ADR 0003](0003-confiabilidade-uplink-e-calibracao-horizonte-wifi.md), `loci2d` ADR-0022
 

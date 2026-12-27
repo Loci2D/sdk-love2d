@@ -4,7 +4,7 @@
 
 ## Status
 
-- **Status:** Proposed (Phase 7, Block 2)
+- **Status:** Accepted (Phase 7, Block 2 — implementation pending)
 - **Date:** 2026-12-27 (decision baseline: 2026-12-26)
 - **Amends:** [ADR 0002](0002-netcode-packet-loss-resilience-and-auto-reconnect.md)
 - **Preserves:** [ADR 0003](0003-uplink-intent-reliability-and-wifi-horizon-calibration.md)

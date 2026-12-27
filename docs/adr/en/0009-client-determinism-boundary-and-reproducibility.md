@@ -4,7 +4,7 @@
 
 ## Status
 
-- **Status:** Proposed (Phase 7, Block 2)
+- **Status:** Accepted (Phase 7, Block 2 — implementation pending)
 - **Date:** 2026-12-27
 - **Amends:** [ADR 0002](0002-netcode-packet-loss-resilience-and-auto-reconnect.md), [ADR 0003](0003-uplink-intent-reliability-and-wifi-horizon-calibration.md) (development network simulator RNG isolation and monotonic clock rules)
 - **Relates to:** [ADR 0006](0006-session-state-machine-synchronization-and-notifications.md), [ADR 0007](0007-exact-identifiers-movement-reconciliation-and-prediction-model.md), [ADR 0008](0008-reusable-wan-validation-and-evidence-integrity.md), `loci2d` ADR-0007, `loci2d` ADR-0014
