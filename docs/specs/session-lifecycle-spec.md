@@ -238,7 +238,11 @@ Snapshot limits follow the server contract. Obstacle and ping caps are local SDK
 
 Keep the D3 and D4 ceilings of two sockets, two assembling ticks, 256 pending movements and 32 outstanding Pings. Test count and byte limits independently. The R-05 collector has separate budgets.
 
-For the D3.2 automatic budget see the [SL-04 timing example](#sl-04-automatic-reconnect-window). For D3.3 use the [SL-01 eligibility matrix](#watchdog-eligibility) for every payload. Use [RF-02](#rf-02-deadline-precedence) to resolve expirations and [R-06](wan-validation-spec.md#r-06-measurement-protocol) for calibration. Heartbeat without deltas keeps the legacy cadence. A missing baseline triggers `request_keyframe = true` only when the corresponding feature is enabled. Share the D3.7 budgets across both sockets per SDK instance. Measure Lua heap separately from payload.
+For the D3.2 automatic budget see the [SL-04 timing example](#sl-04-automatic-reconnect-window). For D3.3 use the [SL-01 eligibility matrix](#watchdog-eligibility) for every payload. Use [RF-02](#rf-02-deadline-precedence) to resolve expirations and [R-06](wan-validation-spec.md#r-06-measurement-protocol) for calibration. Heartbeat without deltas keeps the legacy cadence.
+
+For [WAN-04](wan-validation-spec.md#episode-clocks-and-completion), distinguish the contractual start of each repair budget from detection, local attempts and the first effective request. A restored link cannot restart the budget. Check RF-02 before accepting late completion. Keep natural recovery, automatic reconnect and exceptional rebind outside explicit repair percentiles.
+
+A missing baseline triggers `request_keyframe = true` only when the corresponding feature is enabled. Share the D3.7 budgets across both sockets per SDK instance. Measure Lua heap separately from payload.
 
 | Requirement | Implementation boundary and evidence |
 |---|---|

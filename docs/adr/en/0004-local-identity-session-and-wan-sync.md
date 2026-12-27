@@ -10,7 +10,7 @@
 
 [ADR-0022](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/adr/en/0022-v07-unified-protocol-multi-room-and-wan-sync.md) and the [B2-01 plan, §§3–4](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-b2-01-authoritative-entity-id-plan.md#3-client-handoff-for-sdk-block-2) define the contract. This proposal assigns SDK responsibilities. It extends [ADR-0001](0001-client-side-prediction-and-snapshot-interpolation.md) for reconciliation and [ADR-0002](0002-netcode-packet-loss-resilience-and-auto-reconnect.md) for timers. It preserves [ADR-0003](0003-uplink-intent-reliability-and-wifi-horizon-calibration.md) for retransmission, stop handling and player availability inside callbacks. Arena integration belongs to Block 3.
 
-> **Review status.** The five decisions D1–D5 are individually approved. Reviews R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03, PRCC-01 through PRCC-02 and WAN-01 through WAN-03 are incorporated. Formal approval of this ADR and the implementation plan is pending. SDK v0.6.9 remains the baseline. The APIs described here are proposed.
+> **Review status.** The five decisions D1–D5 are individually approved. Reviews R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03, PRCC-01 through PRCC-02 and WAN-01 through WAN-04 are incorporated. Formal approval of this ADR and the implementation plan is pending. SDK v0.6.9 remains the baseline. The APIs described here are proposed.
 
 ## How to read this decision
 
@@ -119,6 +119,8 @@ A shared random stream lets unrelated game calls change network conditions. A lo
 Measure pre-smoothing error in world units together with eligible prediction coverage. Evaluate controlled recovery, transport RTT, resource ceilings and diagnostic stress performance separately. Exercise both Lua runtimes and both descriptors. Require real UDP integration with the extracted SDK and published server, including RoomManager.
 
 A fixed sample minimum can be impossible at a lower replication rate and still hide missing measurements at a higher rate. [Check feasibility before acceptance](../../specs/wan-validation-spec.md#wan-03-sampling-and-eligibility). Keep the reference minima and freeze separate limits for other scenarios. Require every independently eligible comparison and assess active prediction time separately. Report commit availability by profile for diagnosis.
+
+A loss can resolve naturally before the client needs to request repair. [Verify the intended fault effect](../../specs/wan-validation-spec.md#wan-04-controlled-recovery-episodes) independently and reserve separate populations for explicit keyframe and geometry repairs. Keep natural recovery and bounded failure as directed controls. Require every recoverable episode to succeed within its deadlines before accepting latency percentiles. Measure dependent prediction restoration separately from authoritative recovery.
 
 A session can pass functional tests while still exhibiting visible corrections. Suspending prediction during difficult periods can artificially improve error percentiles. Coverage exposes that loss of service, while each game’s scale and physics guide threshold calibration.
 

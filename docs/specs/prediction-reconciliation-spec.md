@@ -10,6 +10,8 @@ For [WAN-01](wan-validation-spec.md#evidence-authority-matrix), reconstruct the 
 
 Apply the [WAN-03 eligibility matrix](wan-validation-spec.md#eligibility-matrix) to each new authoritative commit. Preserve one valid common-instant measurement per independently eligible commit, including a zero residual. Account for unavailable alignment, fallback, suspension and incompatible geometry by cause. A retry cannot add another sample or restore time coverage retroactively. A missing required comparison remains an obligation.
 
+For [WAN-04](wan-validation-spec.md#episode-clocks-and-completion), record complete expected geometry and first valid publication of dependent prediction separately. Preserve PRCC-01 compatibility checks and the remaining unavailable time under WAN-03. An assembly, retry or new anchor alone cannot establish restored prediction. Identify unaffected prediction explicitly.
+
 [D4.4–8](#d4-movement-history) · [PR-01](#pr-01-temporal-reconciliation) · [PR-02](#pr-02-history-during-authoritative-fallback) · [PR-03](#pr-03-reconstruction-validity) · [PR-04](#pr-04-custom-prediction-model-contract) · [PR-05](#pr-05-physical-state-and-visual-smoothing) · [PR-06](#pr-06-destination-movement) · [PRC-01](#prc-01-temporal-alignment) · [PRC-02](#prc-02-asynchronous-gameplay-rejection) · [PRC-03](#prc-03-historical-context-and-geometry) · [PRCC-01](#prcc-01-temporal-geometry-compatibility) · [PRCC-02](#prcc-02-context-reuse-after-input-changes) · [R-07](#r-07-prediction-modes) · [R-08](#r-08-replay-budgets) · [RF-01](#rf-01-model-lifecycle)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.

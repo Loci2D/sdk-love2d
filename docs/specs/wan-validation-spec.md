@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -143,9 +143,9 @@ For example, a residual of six world units at a reference speed of three world u
 | R-06.7 · Capacity and calibration | Apply both count and payload limits below across the SDK instance with fair service to both sockets. Record occupancy, additional latency, peak Lua heap, update cost, timer progress and internal drops separately from injected loss. Calibrate on separate seeds. Document, approve and freeze method, scenarios, thresholds, budgets and schedules before blind acceptance. Preserve failed trials. Any adjustment needs evidence, approval and a fresh acceptance set. |
 | R-06.8 · Independent verdict | Recompute metrics and verdict outside the SDK from R-05 `telemetry.csv`, `events.csv` and frozen inputs. Check both `summary.md` and `results.json` against the reconstruction. Verify episode counts and suite-level criteria independently of run completion. Require complete evidence and all mandatory checks for `PASS`. Valid regressions yield `FAIL`. Missing or inconsistent evidence yields `INVALID`. Both block acceptance. |
 
-**Recovery clocks.** Record `t_fault`, `t_detected`, `t_request` (first actual request), `t_link_restored` and `t_recovered` or terminal failure. Report detection and first-request delay relative to the fault, total outage `t_recovered − t_fault` and primary recovery time `t_recovered − t_link_restored`. For isolated loss use the scheduled drop as restoration. Natural recovery may have no request. Preserve that absence. Stop timing only on a usable atomic world for keyframes or complete expected geometry for obstacles. Require full and extended P95 ≤ 1 s and ≤ 1.5 s respectively. Keep D3's 5 s and six sends from each repair's own start across restoration. Record persistent outage as a separate bounded-failure test. Distinguish infrastructure failure from failed recovery.
+**Recovery clocks.** Record `t_fault`, `t_detected`, `t_request` (first actual request), `t_link_restored` and `t_recovered` or terminal failure. Report detection and first-request delay relative to the fault, total outage `t_recovered − t_fault` and primary recovery time `t_recovered − t_link_restored`. For isolated loss use the scheduled drop as restoration. Natural recovery may have no request. Preserve that absence. Stop timing only on a usable atomic world for keyframes or complete expected geometry for obstacles. In both Full and Extended require keyframe P95 ≤ 1 s and geometry P95 ≤ 1.5 s. Smoke P95 is diagnostic. Apply [WAN-04 episode accounting](#episode-accounting-and-verdicts) and the [eight recovery instants](#episode-clocks-and-completion). Keep D3's 5 s and six sends from each repair's own start across restoration. Record persistent outage as a separate bounded-failure test. Distinguish infrastructure failure from failed recovery.
 
-**Execution matrix.** Smoke and full each require all four combinations of Lua 5.1 and LuaJIT with `.proto` and `.pb`. Extended requires Lua 5.1 with `.proto` and LuaJIT with `.pb` at minimum for calibration and release, plus other combinations affected by changes to loaders or runtimes. Full is mandatory before implementation merge. Main totals multiply five profiles by G5 runs and required configurations. Budget separately for recovery, compatibility, saturation, additional scenarios and D5.5 real UDP runs. The ordinary sample minima below apply to the SDK reference scenario. Apply [WAN-03 feasibility and calibration](#feasibility-before-acceptance) to every scenario.
+**Execution matrix.** Smoke and full each require all four combinations of Lua 5.1 and LuaJIT with `.proto` and `.pb`. Extended requires Lua 5.1 with `.proto` and LuaJIT with `.pb` at minimum for calibration and release, plus other combinations affected by changes to loaders or runtimes. Full is mandatory before implementation merge. Main totals multiply five profiles by G5 runs and required configurations. Budget separately for recovery, compatibility, saturation, additional scenarios and D5.5 real UDP runs. The repair minima below apply separately to each [WAN-04 explicit repair population](#episode-populations). Budget directed controls separately. The ordinary sample minima below apply to the SDK reference scenario. Apply [WAN-03 feasibility and calibration](#feasibility-before-acceptance) to every scenario.
 
 | Suite | Measured time after warm-up | Nominal ticks at 30 Hz | Minimum ordinary samples per run | Minimum episodes per repair type and applicable profile/configuration | Main runs / simulated time |
 |---|---:|---:|---:|---|---|
@@ -651,3 +651,116 @@ In the four [R-05 artifacts](#r-05-evidence-integrity) correlate opportunities, 
 | 22 · Automatic extension | Attempt to append samples or substitute a favorable retry after the cutoff. Reject the altered run and preserve the original. | WAN-03.6, WAN-03.7 |
 | 23 · Configuration drift | Change a frozen threshold or schedule. Invalidate the mismatched run and require approved recalibration before fresh acceptance. | WAN-03.1, WAN-03.7, WAN-03.8 |
 | 24 · Generic models | Exercise both models on required runtimes and descriptors with separately frozen inputs. Recompute counts and coverage independently for each run. | WAN-03.2, WAN-03.4, WAN-03.6 |
+
+## WAN-04 Controlled recovery episodes
+
+**B.2, population alternative 2, policy 2 and verdict option B.** A lost datagram can leave the baseline usable. A later cumulative delta may restore progress without a request. Such a trace can prove resilience while leaving explicit repair untested. Freeze the intended condition and verify its effect independently before crediting the episode. Preserve [R-06.5](#r-06-measurement-protocol) and the [D3 budgets](session-lifecycle-spec.md#d3-deadlines-and-capacity).
+
+### Episode populations
+
+Before execution assign a stable episode ID, scope, seed, scenario, model, profile, suite, runtime, descriptor, repair type, intended population, initial state, fault schedule, expected effect, obligations and terminal criteria. Start from verified healthy state on dedicated traces. Confirm the applicable baseline or geometry, player and binding. Finish or record failure, preserve evidence and isolate queues, assemblies, timers, in-flight traffic and pending repairs before the next episode. Reset the fixture between episodes without erasing actual traffic within an episode.
+
+| Frozen population | Required demonstration | Treatment |
+|---|---|---|
+| Explicit keyframe repair | Establish a genuine need for a keyframe, observe the required request and verify usable atomic state. | Primary keyframe P95 |
+| Explicit obstacle repair | Establish missing required geometry, exercise the request path and verify complete expected geometry. | Primary geometry P95 |
+| Natural recovery | Exercise applicable cumulative deltas, unsolicited complete keyframes and natural geometry completion separately. | Directed functional controls |
+| Persistent loss | Verify finite work, expiry, cleanup and the appropriate terminal behavior. | Bounded-failure control |
+| Link interruption and application pause | Run distinct 6,200 ms episodes under WAN-02. | Session and accumulated deadline controls |
+| Automatic reconnect and exceptional rebind | Check SL-04 and SLC-01 separately, including ownership and fresh input. | Separate session populations |
+| Dependent prediction | Check PRCC-01 compatibility and first valid publication independently of assembly. | Complementary timing and coverage |
+
+Budget controls separately from both primary repair populations and ordinary G5 runs. Preserve the following minima **per repair type** and applicable scenario, model, profile and configuration. Pool only raw episode durations across the designated seeds within that group. Keep suites, runtimes and descriptors separate. Never pool percentiles.
+
+| Suite | Minimum primary episodes per type | P95 rank at minimum | Keyframe P95 | Geometry P95 |
+|---|---:|---:|---:|---:|
+| Smoke | 3 | 3 | Diagnostic | Diagnostic |
+| Full | 100 | 95 | ≤ 1 s | ≤ 1.5 s |
+| Extended | 250 | 238 | ≤ 1 s | ≤ 1.5 s |
+
+Use five primary episodes per type per seed in Full and Extended. Use the R-06 nearest rank on the actual complete population. At every level require 100% recovery of controlled recoverable cases, correct requests when required and compliance with every applicable deadline. The expected terminal failure in a persistent-loss control never supplies a primary recovery duration.
+
+### Episode clocks and completion
+
+Record applicable instants in the controlled timeline and preserve observation times and clock domains. An absent instant stays unavailable with its cause. Do not synthesize a send, restoration, detection or zero duration. Never subtract unrelated host clocks.
+
+| Instant | Independent reference |
+|---|---|
+| `t_fault` | Actual onset of the injected fault, checked against the frozen schedule |
+| `t_detected` | Observed detection of the need for recovery, checked against the first independently detectable condition |
+| `t_repair_started` | Start of the applicable D3 repair budget, checked against its contractual trigger even if transmission is delayed |
+| `t_request` | First successful transport handoff of a repair request under WAN-02 |
+| `t_link_restored` | Delivery becomes possible again. Use the scheduled drop for an isolated loss verified as applied. A client pause alone has no restoration event. |
+| `t_recovered` | First usable atomic world for keyframes or complete expected geometry for obstacles, validated in the correct scope |
+| `t_prediction_restored` | First complete eligible publication restoring interrupted dependent prediction under PRCC-01 |
+| `t_terminal` | Terminal failure of the episode with its cause, distinct from executor interruption |
+
+Report detection and first-send delays from `t_fault`, total outage `t_recovered − t_fault` and the primary repair measurement `t_recovered − t_link_restored`. Track prediction restoration separately, including any delay after geometry completion. For example, an isolated drop at 0 ms, complete geometry at 450 ms and prediction restored at 720 ms yield a 450 ms repair and a further 270 ms without dependent prediction. Record unaffected prediction separately. A revision change cannot silently redefine the original target or combine chunks from different versions. Check supersession against the frozen expected transition.
+
+Enforce independent 5 s repair budgets from their own starts, at most six effective request sends per repair and at least 250 ms between requests. Separate local failures from successful handoffs and downstream loss. Respect the 500 ms assembly limit, 4 s watchdog and 5 s synchronization budget where applicable. Apply [RF-02](session-lifecycle-spec.md#rf-02-deadline-precedence) before late processing, including strict expiry at equality. Restoration, a pause, retry or change of reason cannot restart a budget. Honor any earlier applicable deadline.
+
+### Episode accounting and verdicts
+
+For each primary population reconcile all frozen IDs in the four R-05 artifacts. Record preconditions, actual fault effects, requests, deadlines and outcomes in `events.csv` and correlate valid durations and counts in `telemetry.csv`. Independently recompute the population and compare `summary.md` and `results.json` under WAN-01. Keep the ordinary WAN-03 sample ledger separate.
+
+| Counter | Meaning |
+|---|---|
+| `N_planned` | All frozen episode IDs, including interrupted and unstarted cases |
+| `N_exercised` | IDs for which independent evidence establishes the intended condition, regardless of how the SDK responds |
+| `N_recovered` | Valid exercised episodes satisfying the required recovery contract |
+| `N_failed` | Episodes with trustworthy evidence of a functional violation |
+| `N_invalid` | Episodes with inadequate setup, missing proof or compromised execution |
+
+Assign each planned ID one final disposition so `N_planned = N_recovered + N_failed + N_invalid` for primary episodes. Track exercise independently of disposition. Retain the IDs and reasons for unexercised conditions. If integrity also fails, count the episode once as invalid and preserve any observed defect separately. Count a late restoration or a missed mandatory request as a functional failure even if state eventually recovers.
+
+| Observation | Required treatment |
+|---|---|
+| Proven explicit exercise and correct recovery | Credit only the intended population. |
+| Natural completion before a request was required | Accept the matching natural control. In a planned explicit trial preserve the outcome and mark the unmet setup `INVALID`. |
+| Broken setup, missing injection, lost evidence or premature external cutoff | `INVALID`. Retain partial evidence and diagnose the infrastructure. |
+| SDK prevents a required setup transition, misses detection or omits an obligatory request under proven conditions | `FAIL`. Keep the ID even if no request was sent. |
+| Local send failure | Record the attempt and verify subsequent behavior and remaining budget. Never infer a network send. |
+| Required recovery missing, late or over budget | `FAIL` with intact evidence regardless of the observed P95. |
+| Functional defect and compromised mandatory evidence | `INVALID` with the observed defect retained. |
+
+Verify integrity and completeness first, then exercise, 100% required recovery and individual limits, then timing thresholds. A primary population can pass only when all planned IDs were exercised and recovered, the minimum is met and all applicable gates pass. Insufficient proof blocks acceptance. Never hide a proven SDK failure behind an insufficient count. A percentile over completed episodes of a deficient population is diagnostic only. For example, 95 repairs at 300 ms, four at 2.5 s and one confirmed failure still fail Full even if the 99 completions give a 300 ms P95. Never assign an artificial timeout duration, replace an episode, extend a trial or discard an attempt. Recalibrate inadequate scenarios under R-06 change control before fresh acceptance.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WAN-04.1 · Freeze | Predeclare each identity, condition, schedule, obligation, population and endpoint. |
+| WAN-04.2 · Isolation | Verify healthy setup and independent teardown. Preserve pending work as evidence of contamination. |
+| WAN-04.3 · Effect | Establish the intended fault effect independently of SDK detection and request labels. |
+| WAN-04.4 · Populations | Preserve both explicit repair minima. Budget natural, persistent, session and prediction controls separately. |
+| WAN-04.5 · Clocks | Correlate eight applicable instants, missing events and independent recovery and prediction endpoints. |
+| WAN-04.6 · Budgets | Enforce D3 and RF-02, actual sends, independent clocks and the earliest applicable deadline without renewal. |
+| WAN-04.7 · Integrity | Reconcile every ID, preserve all failures and reject selective replacement, artificial times and success-only acceptance. |
+| WAN-04.8 · Verification | Reconstruct evidence externally under WAN-01–03 using the four R-05 files, both generic models and no Arena dependency. |
+
+### SDK review WAN-04 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Healthy start | Verify current scope, applicable baseline or complete geometry and no unrelated pending repair before injection. | WAN-04.1, WAN-04.2 |
+| 02 · Prior repair pending | Detect inherited timers, requests or fragments. Reject contaminated setup and preserve the prior outcome. | WAN-04.2, WAN-04.7 |
+| 03 · Fault not applied | Skip a scheduled drop in the simulator. Invalidate the episode despite a healthy client. | WAN-04.1, WAN-04.3 |
+| 04 · Condition absent | Deliver an applicable update before any request obligation. Retain the natural outcome without crediting an explicit trial. | WAN-04.3, WAN-04.4 |
+| 05 · Missing baseline | Prove the unusable baseline independently. Require immediate keyframe request and fail missed detection or dispatch. | WAN-04.3, WAN-04.6 |
+| 06 · Natural delta | Recover by an applicable cumulative delta. Verify progress without a fictitious request. Check an unsolicited keyframe separately. | WAN-04.4, WAN-04.5 |
+| 07 · Partial keyframe | Withhold a fragment. Verify 500 ms assembly expiry without partial commit or renewal of outer budgets. | WAN-04.3, WAN-04.6 |
+| 08 · Requested keyframe | Match the effective request and first usable atomic world. Cancel satisfied work and check the keyframe duration. | WAN-04.4, WAN-04.5 |
+| 09 · Lost geometry push | Establish missing required geometry and exercise repair. Contrast natural completion in a separate control. | WAN-04.3, WAN-04.4 |
+| 10 · Missing middle chunk | Verify missing-index handling and reject completion until the expected revision is complete. | WAN-04.3, WAN-04.5 |
+| 11 · Delayed prediction | Check geometry at 450 ms and prediction at 720 ms. Preserve the separate 270 ms gap and coverage. | WAN-04.5, WAN-04.8 |
+| 12 · Revision superseded | Change revision during repair. Check the declared successor and prevent mixed assembly or false credit for the original objective. | WAN-04.1, WAN-04.5 |
+| 13 · No request | Preserve absent request and repair instants where legitimate. Fail a proven missing obligation separately. | WAN-04.3, WAN-04.5 |
+| 14 · Local send failure | Fail the first local attempt. Count only actual sends, verify the original budget and distinguish downstream loss. | WAN-04.5, WAN-04.6 |
+| 15 · Sixth send | Verify spacing of at least 250 ms and prohibit a seventh send even after restoration. | WAN-04.6 |
+| 16 · Deadline boundary | Process recovery just before, at and after expiry. Accept only timely completion within all applicable budgets. | WAN-04.5, WAN-04.6 |
+| 17 · Persistent loss | Verify bounded termination, cleanup and callbacks without artificial latency samples. | WAN-04.4, WAN-04.7 |
+| 18 · Link interruption | Run 6,200 ms with continuing updates. Verify transport and session behavior separately from explicit repair statistics. | WAN-04.4, WAN-04.6 |
+| 19 · Application pause | Pause processing for 6,200 ms. Preserve absent link restoration, accumulated expirations and no retry burst. | WAN-04.5, WAN-04.6 |
+| 20 · Competing deadlines | Vary watchdog, synchronization and repair expiry order and ties. Verify RF-02, ownership and single notification. | WAN-04.6, WAN-04.8 |
+| 21 · Passing percentile with failure | Reproduce the 99 completions and one failure. Require a failed functional verdict despite low diagnostic P95. | WAN-04.7, WAN-04.8 |
+| 22 · Insufficient population | Check one below each minimum and at the boundary. Distinguish insufficient proof from a proven SDK violation. | WAN-04.4, WAN-04.7 |
+| 23 · Selective replacement | Substitute a successful extra ID for an omitted or failed episode. Detect the mismatch even with equal counts. | WAN-04.1, WAN-04.7, WAN-04.8 |
+| 24 · Independent configurations | Exercise both generic models. Verify separate raw populations, ranks, limits and results for every applicable profile, runtime and descriptor. | WAN-04.4, WAN-04.8 |
