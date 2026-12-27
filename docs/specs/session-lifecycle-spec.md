@@ -6,6 +6,8 @@
 
 Use this contract for admission, identity, transport ownership, state replication, exact identifiers and failure handling. It also defines which committed state can authorize local control. The prediction specification owns movement replay. The validation specification owns network profiles, measurement and calibration.
 
+For [WAN-01](wan-validation-spec.md#evidence-authority-matrix), use controlled time, peer evidence and an independent consumer observer to reconstruct session ownership, SL-01 activity, RF-02 deadlines, suspension, restoration and expected callback order. Distinguish a proven omission at a healthy consumer from missing observer data.
+
 [State machine](#session-and-synchronization-model) · [D1](#d1-public-api) · [D2](#d2-transport-ownership) · [D3](#d3-deadlines-and-capacity) · [SL-04](#sl-04-automatic-reconnect-window) · [SL-01](#sl-01-transport-activity) · [D4.1–3](#d4-exact-identifiers) · [R-01](#r-01-world-progress) · [SL-02](#sl-02-input-revision) · [R-02](#r-02-movement-sequence-initialization) · [SL-03](#sl-03-persistent-movement-ack-contradictions) · [SLC-01](#slc-01-exceptional-rebind-precedence) · [SLC-02](#slc-02-gameplay-availability) · [R-03](#r-03-compatibility-profiles) · [SL-05](#sl-05-movement-ack-normalization) · [R-04](#r-04-notifications-and-failures) · [SLC-03](#slc-03-exceptional-recovery-notifications) · [RF-02](#rf-02-deadline-precedence)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.

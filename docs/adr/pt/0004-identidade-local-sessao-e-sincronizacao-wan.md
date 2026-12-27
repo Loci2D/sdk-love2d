@@ -10,7 +10,7 @@ A [v0.7.1 do servidor](https://github.com/Loci2D/loci2d/releases/tag/v0.7.1) for
 
 A [ADR-0022](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/adr/pt/0022-protocolo-unificado-v07-multi-sala-e-sincronizacao-wan.md) e o [plano B2-01, §§3–4](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-b2-01-authoritative-entity-id-plan.md#3-client-handoff-for-sdk-block-2) fixam o contrato. Esta proposta organiza as responsabilidades do SDK. Estende a [ADR-0001](0001-predicao-no-cliente-e-interpolacao-de-snapshots.md) na reconciliação e a [ADR-0002](0002-resiliencia-a-perda-de-pacotes-e-reconexao-automatica.md) nos temporizadores. Preserva a [ADR-0003](0003-confiabilidade-uplink-e-calibracao-horizonte-wifi.md) para retransmissão, parada e disponibilidade do jogador no callback. A integração do Arena pertence ao Bloco 3.
 
-> **Estado da revisão.** As cinco decisões D1–D5 foram aprovadas individualmente. As revisões de R-01 a R-08, de RF-01 a RF-02, de SL-01 a SL-05, de SLC-01 a SLC-03, de PR-01 a PR-06, de PRC-01 a PRC-03 e de PRCC-01 a PRCC-02 foram incorporadas. A aprovação formal desta ADR e do plano de implementação está pendente. A referência continua sendo o SDK v0.6.9. As APIs descritas aqui são propostas.
+> **Estado da revisão.** As cinco decisões D1–D5 foram aprovadas individualmente. As revisões de R-01 a R-08, de RF-01 a RF-02, de SL-01 a SL-05, de SLC-01 a SLC-03, de PR-01 a PR-06, de PRC-01 a PRC-03, de PRCC-01 a PRCC-02 e WAN-01 foram incorporadas. A aprovação formal desta ADR e do plano de implementação está pendente. A referência continua sendo o SDK v0.6.9. As APIs descritas aqui são propostas.
 
 ## Como ler esta decisão
 
@@ -111,6 +111,8 @@ Consultar [identificadores exatos](../../specs/session-lifecycle-spec.md#d4-exac
 **Critérios por tipo de evidência.** Separar a correção funcional e a integridade obrigatória das evidências dos limites empíricos de qualidade e das medições diagnósticas. Estabelecer a referência LAN em cargas comparáveis. Congelar métodos, perfis, limites e programação de falhas aprovados antes do aceite cego com seeds distintas. Preservar tentativas reprovadas e documentar a recalibração.
 
 Manter um buffer circular limitado em produção e um coletor incremental independente para QA. Uma exportação circular pode omitir falhas iniciais. Recalcular os resultados a partir de evidências completas e ordenadas, preservando métricas indisponíveis e distinguindo `PASS`, `FAIL` e `INVALID`. Apenas `PASS` libera o aceite obrigatório.
+
+Os quatro artefatos podem concordar mesmo quando o SDK toma uma decisão errada. Na [avaliação independente](../../specs/wan-validation-spec.md#wan-01-independent-evaluation), usar um processo Python separado em QA para reconstruir cada contrato observável a partir de entradas congeladas e observações independentes. Manter referências pequenas e independentes da lógica de decisão do SDK. O executor supervisor verifica a conclusão e qualifica o avaliador com controles positivos e negativos. O jogo distribuído dispensa Python.
 
 Medir o erro anterior à suavização em unidades de mundo junto com a cobertura de predição elegível. Avaliar separadamente recuperação controlada, RTT de transporte, tetos de recursos e desempenho diagnóstico sob estresse. Exercitar os dois runtimes Lua e ambos os descritores. Exigir integração UDP real com o SDK extraído e o servidor publicado, incluindo RoomManager.
 

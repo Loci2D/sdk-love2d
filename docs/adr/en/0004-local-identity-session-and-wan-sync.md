@@ -10,7 +10,7 @@
 
 [ADR-0022](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/adr/en/0022-v07-unified-protocol-multi-room-and-wan-sync.md) and the [B2-01 plan, §§3–4](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-b2-01-authoritative-entity-id-plan.md#3-client-handoff-for-sdk-block-2) define the contract. This proposal assigns SDK responsibilities. It extends [ADR-0001](0001-client-side-prediction-and-snapshot-interpolation.md) for reconciliation and [ADR-0002](0002-netcode-packet-loss-resilience-and-auto-reconnect.md) for timers. It preserves [ADR-0003](0003-uplink-intent-reliability-and-wifi-horizon-calibration.md) for retransmission, stop handling and player availability inside callbacks. Arena integration belongs to Block 3.
 
-> **Review status.** The five decisions D1–D5 are individually approved. Reviews R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03 and PRCC-01 through PRCC-02 are incorporated. Formal approval of this ADR and the implementation plan is pending. SDK v0.6.9 remains the baseline. The APIs described here are proposed.
+> **Review status.** The five decisions D1–D5 are individually approved. Reviews R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03, PRCC-01 through PRCC-02 and WAN-01 are incorporated. Formal approval of this ADR and the implementation plan is pending. SDK v0.6.9 remains the baseline. The APIs described here are proposed.
 
 ## How to read this decision
 
@@ -111,6 +111,8 @@ See [exact identifiers](../../specs/session-lifecycle-spec.md#d4-exact-identifie
 **Criteria by evidence type.** Separate mandatory correctness and evidence integrity from empirical quality thresholds and diagnostic measurements. Establish the LAN baseline on shared workloads. Freeze approved methods, profiles, limits and fault schedules before blind acceptance with separate seeds. Retain failed trials and document any recalibration.
 
 Keep a bounded production ring and an independent incremental QA collector. A circular export can omit early failures. Recompute results from the complete ordered evidence, preserving unavailable metrics and distinguishing `PASS`, `FAIL` and `INVALID`. Only `PASS` clears mandatory acceptance.
+
+The four artifacts can agree even when an SDK decision is wrong. For [independent evaluation](../../specs/wan-validation-spec.md#wan-01-independent-evaluation), use a separate Python process in QA to reconstruct each observable contract from frozen inputs and independent observations. Keep the references small and independent of SDK decision logic. The supervising runner checks completion and qualifies the evaluator with positive and negative controls. Python stays outside the distributed game.
 
 Measure pre-smoothing error in world units together with eligible prediction coverage. Evaluate controlled recovery, transport RTT, resource ceilings and diagnostic stress performance separately. Exercise both Lua runtimes and both descriptors. Require real UDP integration with the extracted SDK and published server, including RoomManager.
 

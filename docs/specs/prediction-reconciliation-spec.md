@@ -6,6 +6,8 @@
 
 Use this specification to implement ACK retirement, reproduce motion across updates and integrate a custom simulation model. The [session contract](session-lifecycle-spec.md#d4-exact-identifiers) owns exact IDs and authorizes state commits. The [WAN protocol](wan-validation-spec.md#r-06-measurement-protocol) defines measurement and calibration.
 
+For [WAN-01](wan-validation-spec.md#evidence-authority-matrix), reconstruct the authoritative anchor, eligible movement suffix, refusals and geometry applicability from independent observations of sends, deliveries, commits and resource changes. Check pre-smoothing physics at a common instant against the scenario reference. Derive eligible time independently of SDK fallback decisions. Keep expected outcomes outside the candidate.
+
 [D4.4–8](#d4-movement-history) · [PR-01](#pr-01-temporal-reconciliation) · [PR-02](#pr-02-history-during-authoritative-fallback) · [PR-03](#pr-03-reconstruction-validity) · [PR-04](#pr-04-custom-prediction-model-contract) · [PR-05](#pr-05-physical-state-and-visual-smoothing) · [PR-06](#pr-06-destination-movement) · [PRC-01](#prc-01-temporal-alignment) · [PRC-02](#prc-02-asynchronous-gameplay-rejection) · [PRC-03](#prc-03-historical-context-and-geometry) · [PRCC-01](#prcc-01-temporal-geometry-compatibility) · [PRCC-02](#prcc-02-context-reuse-after-input-changes) · [R-07](#r-07-prediction-modes) · [R-08](#r-08-replay-budgets) · [RF-01](#rf-01-model-lifecycle)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.

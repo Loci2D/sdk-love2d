@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -99,7 +99,7 @@ Options B and B.1 extend D5.7. Keep the [production ring](../../loci/telemetry/s
 | R-05.7 · Measurement | Account separately for simulated elapsed time, real processing time and collector overhead including I/O. Compute complete-run statistics without retaining all rows during simulation. Preserve exact decimal uint64 fields, explicit unavailable metrics under R-03, and sanitized outputs including temporary files and errors. |
 | R-05.8 · Reproduction | Execute the matrix below. Independently recompute totals, maxima, percentiles and verdict from the collected data and the frozen methodology. Check seed isolation and agreement across all four artifacts. |
 
-**Per-run publication.** Keep each stream incremental. Finalize and verify the two CSV files before reporting completion. Publish the validated summary and use `results.json` as the last completion record. The runner checks all four artifacts for a completed run. A write failure can leave no readable verdict. A missing or inconsistent completion record must yield `INVALID` in the runner even in that case. Retain whatever diagnostic data was written safely.
+**Per-run publication.** Apply the [WAN-01 origin and publication rules](#origin-and-publication). Keep each stream incremental. Finalize and verify the two CSV files before reporting completion. Publish the validated summary and use `results.json` as the last completion record. The runner checks all four artifacts for a completed run. A write failure can leave no readable verdict. A missing or inconsistent completion record must yield `INVALID` in the runner even in that case. Retain whatever diagnostic data was written safely.
 
 | Final file | Required contents |
 |---|---|
@@ -312,3 +312,132 @@ Record server configuration and correlate client observations with server-side a
 | Freeze and rerun | Detect overlapping calibration and acceptance seeds, altered thresholds or missing failed runs. Reproduce identical frozen fault schedules and retain all attempts. | R-06.7, D5.4 |
 | Independent evaluator | Feed known synthetic records, alter a published percentile or verdict and remove samples. Verify agreement on valid success and regression, and rejection of inconsistent or insufficient evidence. | R-06.8, R-05 |
 | Two games without Arena | Run the standalone reference and a second generic workload with different rate, scale and movement. Reuse the same runner, simulator, collector and evaluator. Change scenario inputs and empirical criteria only. | GEN1–GEN8 |
+
+## WAN-01 Independent evaluation
+
+**B.2, language alternative 2, policy 2 and artifact option B.** Files can agree on the wrong result if every calculation starts from the same SDK decision. Check structural integrity, arithmetic and contractual behavior separately. Use minimal independent references for observable contracts. Keep the SDK under test in Lua 5.1 or LuaJIT. Run the evaluator in a separate Python process for QA only, preferring the standard library where sufficient. The distributed game needs no Python dependency.
+
+### Responsibilities and boundaries
+
+| Component | Owns |
+|---|---|
+| Frozen scenario | Initial conditions, commands, independent eligibility, external events, physical reference and tolerances |
+| Runner | Configuration, isolation, controlled clock, execution and observations at consumer and peer boundaries |
+| Simulator | Directional transmission, impairment, actual delivery and ordering records |
+| Candidate SDK | Production decisions, internal observations, resource counters and public behavior |
+| Collector | Bounded, ordered capture from identified producers and R-05 integrity checks |
+| External evaluator | Contract-specific reconstruction, comparisons, metrics and per-run verdict |
+| Supervising runner | Evaluator qualification, independent completion and consistency checks, expected population and acceptance |
+
+Use the frozen inputs directly. Keep expected answers private from the candidate. Never import production decision logic or use Arena as a reference. Share declarative wire definitions, trace formats and units where needed. Independently establish expected behavior from the contract, controlled inputs, actual delivery and peer observations. Use small references for scope and deadlines, ACK progression, eligible steps, scenario physics, coverage and statistics. No second general-purpose SDK is required.
+
+### Evidence authority matrix
+
+| Question | Independent evidence or reference | Candidate observation to check |
+|---|---|---|
+| Requested command | Frozen scenario and consumer invocation | Call received |
+| Expected authorization | Controlled policy rules and independent session gates | Policy result and side effects |
+| Actual send | Successful transport handoff observed at the boundary | Dispatch record |
+| Loss and delay | Simulator schedule and applied impairments | Observed consequences |
+| Datagram delivery | Simulator or proxy delivery and clock | Receipt and processing |
+| Player identity | Controlled peer or independently observed server binding | Local player selected |
+| Room and epoch | Validated wire envelopes and reference session | Active binding |
+| Movement consumption | Peer observations and applicable committed snapshot ACK, respecting D4 scope | Normalized ACK and retirement |
+| Watchdog activity | Reconstructed SL-01 novelty, scope and timeliness | Granted credit and resulting deadline |
+| Deadline | Injected clock, antecedent events and RF-02 precedence | Expiry and transition processed |
+| Callback | Expected transition plus independent observation at the registered consumer | Actual callback, arguments, order or suppression |
+| Control available | Reconstructed session, suspension and restoration | Public getters and sends |
+| Geometry applicability | Authoritative revisions, transition evidence and controlled resource history | Resource selected under PRCC-01 |
+| Eligible intervals | Original steps, commands, actual sends, applicable ACKs and refusals | SDK suffix and selected operation |
+| Expected kinematics | Independent physics for each generic fixture | Integrated state before smoothing |
+| Expected coverage | Frozen eligibility windows or independent scenario callback | Observed active time and reported coverage |
+| Transport RTT | Correlated boundary observations and server hold | SDK sample and reported RTT |
+| Work and memory | Instrumented acquisitions, releases and attempts, independent occupancy reconstruction and heap measurements | Counters, high-water marks and budget decisions |
+| Percentiles and metrics | Recomputed populations, exact counts, durations and frozen formulas | Reported aggregates |
+| Verdict | Frozen criteria, trusted observations and supervisor checks | Published outcome and causes |
+
+Specify the observable boundary for each assertion. If an internal event requires instrumentation, reconcile it against independently known inputs, consequences and conservation of counts where possible. Identify limits of observation. Never let an SDK label certify itself. For real UDP, distinguish observed peer behavior from simulator ground truth. A covering ACK alone cannot distinguish acceptance, refusal and a skipped earlier command. Missing required proof cannot produce a pass.
+
+### Origin and publication
+
+Keep the [four R-05 artifacts](#r-05-evidence-integrity). Use the existing `events.csv` and `telemetry.csv` for the independent observations and SDK reports. Bind origin at the observing adapter, for example `scenario`, `network`, `peer`, `consumer` or `sdk`. A candidate-supplied label cannot promote an SDK record to a trusted source. Preserve contiguous ordinals per series. Include record type, sanitized run and scope identities, observation time and clock domain, and applicable causal links to the originating decision, send, datagram, tick, interval, attempt or callback. Preserve exact decimal identifiers and distinguish absent values from zero.
+
+Correlate the two series through stable event identities and explicit ordering for ties. Do not infer cross-stream order from equal timestamps, file order or unrelated monotonic clocks. Reconcile independent producer counts and expected events before accepting ordinal continuity. Distinguish an observed missing action from a broken observer. Retain the original observations unchanged, without credentials, raw context, opaque revisions or arbitrary callback text.
+
+After R-05 finalization of both streams, recompute expectations and metrics externally. Publish `summary.md` and finally `results.json` with the evaluated result and causes. Check both reports against the independent reconstruction. The supervising runner must detect absent or inconsistent completion even when no verdict file can be written. Keep suite completeness separate from the result of any one run. Preserve failed attempts. No additional mandatory per-run file is introduced.
+
+### Verdict matrix
+
+| Observation | Required outcome |
+|---|---|
+| Complete trustworthy evidence and all mandatory criteria satisfied | `PASS` |
+| Complete evidence establishes incorrect SDK behavior | `FAIL` |
+| SDK reports full coverage but independent evidence proves a wrong calculation or a missed floor | `FAIL` |
+| Consumer observes an unauthorized callback | `FAIL` |
+| Intact consumer observer proves a required callback was omitted | `FAIL` |
+| Consumed input selected for replay | `FAIL` |
+| Mandatory invariant violated under stress | `FAIL` |
+| Collector loses a required record | `INVALID` |
+| Truncated stream or inconsistent ordinals | `INVALID` |
+| Effective configuration differs from the approved frozen configuration | `INVALID` |
+| Required independent reference unavailable | `INVALID` |
+| Published report contradicts correctly reconstructed results through a publication error | `INVALID` |
+| Evaluator misses a known negative control | `FAIL` its qualification and block dependent acceptance |
+| Proven functional defect plus compromised mandatory evidence | `INVALID` for the run, retaining the observed defect |
+
+Distinguish an incorrect metric produced by the SDK from corruption of the evaluation report. A trustworthy report of an SDK defect is a valid failure. An untrustworthy publication cannot certify any result. Only `PASS` clears mandatory acceptance.
+
+### Evaluator negative controls
+
+Use isolated short traces with predetermined expected outcomes. An injected defect counts as detected only when the evaluator identifies the intended discrepancy and classification. Reject an evaluator that accepts a bad fixture or fails an unrelated check instead. Pair controls with valid traces to prevent rejection of everything. Keep synthetic failures outside ordinary quality populations.
+
+| Control | Controlled defect | Required detection |
+|---|---|---|
+| NC-01 | Hide 2 s of outage by shrinking 115 fully eligible LAN seconds to 113 | Recompute `100 × 113 / 115` from the independent schedule. About 98.26% violates the 99% floor despite internally consistent reports. |
+| NC-02 | Retire a movement before a valid applied ACK covers it | Reconstruct actual sends, scope and valid commits. Reject early retirement. |
+| NC-03 | Credit a duplicate fragment | Recompute novelty and catch the unwarranted watchdog extension. |
+| NC-04 | Omit a required terminal notification while the consumer observer remains healthy | Reconstruct the transition and detect the missing callback. |
+| NC-05 | Use dependent V7 geometry with an incompatible V8 anchor | Reject the reconstruction using PRCC-01 evidence. |
+| NC-06 | Leak refused acceleration through retained data | Use the [PRCC-02 paired reference](#context-reuse-evidence) to expose the physical divergence. |
+| NC-07 | Publish an artificially low P95 with the original samples intact | Recompute the nearest rank and invalidate the inconsistent report. |
+| NC-08 | Drop a known event before assigning its collection ordinal | Detect incomplete capture through independent source counts or causal evidence despite gap-free ordinals. |
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WAN-01.1 · Separation | Separate scenario, runner, simulator, candidate, capture, evaluation and supervision. Keep expected results outside candidate decisions. |
+| WAN-01.2 · Authority | Apply the authority matrix. A candidate decision cannot supply its own sole reference. Document instrumentation limits. |
+| WAN-01.3 · Evaluator | Run independent Python references outside the SDK without production decision routines or Arena dependencies. |
+| WAN-01.4 · Provenance | Preserve the four R-05 files, trusted origins, series ordinals, causal links, clock domains, exact values and sanitized scope. |
+| WAN-01.5 · Reconstruction | Independently derive eligibility, deadlines, consumption, interval selection, availability, physical expectations, metrics and verdicts. |
+| WAN-01.6 · Classification | Apply the verdict matrix to valid regressions, infrastructure faults and insufficient proof. Preserve observed defects. |
+| WAN-01.7 · Controls | Qualify the evaluator with all eight negative controls and their positive counterparts, including omission before numbering. |
+| WAN-01.8 · Generality | Preserve R-05 bounds and R-06 guarantees. Verify equivalent SDK behavior with collection enabled and disabled in both generic models. |
+
+### SDK review WAN-01 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Independent success | Reconstruct a valid run from distinct producers and frozen references. Verify all four artifacts and successful completion. | WAN-01.1, WAN-01.2, WAN-01.3 |
+| 02 · Missing source | Remove a required external reference. Report `INVALID` even when candidate totals agree. | WAN-01.2, WAN-01.6 |
+| 03 · False origin | Supply an SDK record claiming peer origin. Prevent promotion and reject unproven evidence. | WAN-01.2, WAN-01.4 |
+| 04 · Equal times | Reverse collection order for simultaneous observations. Preserve their actual causal order across streams. | WAN-01.4, WAN-01.5 |
+| 05 · Exact IDs | Distinguish adjacent uint64 values above double precision across both CSVs, reference and reports. | WAN-01.3, WAN-01.4 |
+| 06 · Runtime parity | Use the same frozen configuration and directional schedule on Lua 5.1 and LuaJIT. Compare each to the reference. | WAN-01.3, WAN-01.8 |
+| 07 · Duplicate activity | Detect NC-03 and verify the correct watchdog deadline. | WAN-01.5, WAN-01.7 |
+| 08 · Wrong expiry | Detect incorrect RF-02 precedence for exact ties and distinct overdue deadlines. | WAN-01.5 |
+| 09 · Missing notification | Detect NC-04 as a valid failure. Disable observation separately and require invalid evidence. | WAN-01.6, WAN-01.7 |
+| 10 · Wrong callback scope | Catch an event delivered for the wrong binding or with incorrect public context. | WAN-01.2, WAN-01.5 |
+| 11 · Early retirement | Detect NC-02 on an inapplicable ACK and verify a valid covering snapshot separately. | WAN-01.5, WAN-01.7 |
+| 12 · Rejection as ACK | Reject retirement based on a response while preserving legitimate notification and SL-01 credit. | WAN-01.2, WAN-01.5 |
+| 13 · Inflated coverage | Detect NC-01 with intact ordinals and independently scheduled eligibility. | WAN-01.5, WAN-01.7 |
+| 14 · Replayed command | Detect reapplication of consumed input even when the SDK reports a consistent suffix. | WAN-01.2, WAN-01.5 |
+| 15 · Time mismatch | Detect position comparisons at different simulation instants before accepting G3 statistics. | WAN-01.5 |
+| 16 · Geometry mismatch | Detect NC-05 and verify a matching-resource control. | WAN-01.5, WAN-01.7 |
+| 17 · Residual command effect | Detect NC-06 against the independent physical reference. | WAN-01.5, WAN-01.7 |
+| 18 · Partial publication | Catch output published after invalidation or exhausted work. Reconcile spent integrations separately. | WAN-01.2, WAN-01.5 |
+| 19 · Incorrect percentile | Detect NC-07 with original samples intact. Distinguish incorrect candidate statistics from a corrupt report. | WAN-01.6, WAN-01.7 |
+| 20 · Silent collector omission | Detect NC-08 without relying on ordinal gaps. Require `INVALID`. | WAN-01.4, WAN-01.7 |
+| 21 · Proven regression | Complete evidence of an SDK defect must yield `FAIL`, including mandatory stress checks. | WAN-01.6 |
+| 22 · Mixed faults | Preserve the observed functional defect while invalidating the run for damaged required evidence. | WAN-01.6 |
+| 23 · Missed control | Make an evaluator accept a known defective trace. The supervising runner must fail qualification and block dependent acceptance. | WAN-01.1, WAN-01.7 |
+| 24 · Observer effect | Compare independent observations with capture enabled and disabled for both models. Preserve decisions, wire behavior, callbacks and physics under identical simulated conditions. Check costs separately. | WAN-01.1, WAN-01.8 |
