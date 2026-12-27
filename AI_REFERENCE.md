@@ -14,10 +14,10 @@
 - `loci.connect(ip, port, player_name, [base_path], [tick_rate], [session_token])`: Connects to the server (and optionally resumes an existing session if `session_token` is provided).
 - `loci.resume(ip, port, [player_name], [session_token], [base_path], [tick_rate])` reuses a known binding's socket, credential and resolved room for the same destination. Supply the name when starting without a known binding.
 - `loci.connect_with(options)` and `loci.resume_with(options)` take `host`, `port`, `player_name`, optional `base_path`, `tick_rate`, `room_id`, `access_token` (invite), `session_token` and `compatibility`. The default `"strict"` requires a scoped authoritative player ID. Only explicit `"legacy"` permits a unique exact PLAYER name match when the ID is unavailable.
-- All four calls return `true` on local startup or `false, code` on local failure. An old session can remain playable until the new handshake confirms. Wait for the new binding's matching player before sending gameplay. An uncertain scoped resume remains blocked pending the later Pong implementation.
+- All four calls return `true` on local startup or `false, code` on local failure. An old session can remain playable until the new handshake confirms. Wait for the new binding's matching player before sending gameplay. An uncertain scoped resume waits for a correlated Pong and a strictly newer complete state containing the player. An uncertain unscoped resume fails with `sequence_unavailable`.
 - `loci.get_room_id()` returns the confirmed room or nil. Persist session credentials per host, port and resolved room. `loci.get_session_token()` returns the active token, otherwise a staged token. `loci.set_session_token(token)` stages or clears a credential for the next explicit operation. Keep invites separate and never log either value.
 - `loci.disconnect(reason)`: Disconnects gracefully and invalidates the current `session_token`.
-- `loci.update(dt)`: **MUST** be called every frame inside `love.update(dt)`. It processes all network packets, handles entity interpolation, and runs the automatic reconnection watchdog.
+- `loci.update(dt)`: **MUST** be called every frame inside `love.update(dt)`. It processes a bounded batch of packets, handles entity interpolation, and runs the automatic reconnection watchdog.
 
 ### 2. State Access
 Keep entity and obstacle IDs, callback keys and snapshot ticks as returned. Values through `9007199254740991` are Lua numbers. Larger values are decimal strings through `18446744073709551615`. Preserve them in storage and lookups, including owner IDs. Avoid `tonumber` on large IDs and raw `<` on mixed types.
@@ -26,7 +26,8 @@ Keep entity and obstacle IDs, callback keys and snapshot ticks as returned. Valu
 - `loci.get_entities_by_blueprint(blueprint_name)`: Filters active entities by blueprint name.
 - `loci.get_entities_by_type(entity_type)`: Filters active entities by normalized type (`"player"`, `"npc"`, `"prop"`, `"projectile"`), sorted by `id`.
 - `loci.get_projectiles()`: Convenience helper returning all active projectile entities (`entity:is_projectile()`), sorted by `id`.
-- `loci.get_my_entity()`: Returns the local player's `Entity` object.
+- `loci.get_my_entity()` returns nil during synchronization, after 500 ms without a world commit or while sequence recovery suspends gameplay. General entity queries can still show the avatar.
+- `loci.get_input_revision()` returns nil without control and a stable opaque value during continuous play. Compare only for equality after `update`. A change-only game can miss loss and restoration within one update without this check. On a new revision sample current controls once when permitted, including neutral input. Coalesce this with any reconnection resample. Never replay cached movement or actions.
 - `loci.get_globals()`: Returns a table of global match properties (e.g., scores, timers).
 - `loci.get_entities_in_radius(center_x, center_y, radius)`: Spatial query helper.
 - `loci.get_obstacles()`: Returns a list of all active static obstacles (`wall`, `crate`, `trigger`), sorted by `id`.
@@ -76,8 +77,8 @@ The developer must assign functions to these callbacks to react to server events
 - `loci.on_match_state_changed = function(state, winner)`: `state` is "running", "paused", or "ended".
 - `loci.on_intent_rejected = function(reason)`: Fired if the server denies a client action.
 - `loci.on_connection_failed = function(code, reason, context)` receives terminal failures. Use the code for policy and `context.session_retained` to check for a surviving binding.
-- `loci.on_connection_lost = function(reason, context)`: Fired when heartbeat timeout detects connection loss.
-- `loci.on_reconnected = function(entity_id)`: Fires once after eligible restoration with the refreshed player available. A fresh join after explicit token expiry has no restoration event.
+- `loci.on_connection_lost = function(reason, context)`: Fires on transport loss after play. Check `context.retrying` before starting another operation. The 4-second watchdog is independent of the 5-second synchronization limit. Valid Pongs alone cannot prevent `sync_timeout`. Initial and explicit admissions allow five sends in 4 seconds. Ordinary automatic admission allows nine in 8 seconds from detection.
+- `loci.on_reconnected = function(entity_id)`: Fires once after eligible restoration with the refreshed player available. A fresh join after explicit token expiry has no restoration event. Same-binding recovery is silent. A sequence rebind restores connectivity only after actual loss. Always check the input revision.
 
 ## AI Instructions
 When asked to implement a game feature:

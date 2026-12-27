@@ -54,7 +54,27 @@ O retorno `true` indica que a operação começou localmente. Durante uma substi
 
 A sala 0 seleciona a sala padrão do servidor. Guarde `get_session_token()` junto com host, porta e sala confirmada por `get_room_id()`, que retorna nil se a sala for desconhecida. `resume` pode reutilizar a credencial ativa nesse destino. `set_session_token(token)` reserva uma credencial para a próxima chamada explícita e nil limpa essa reserva. O getter prioriza a credencial ativa. Mantenha o convite (`access_token`) separado.
 
-O padrão exige a identidade da v0.7.1. Para servidores antigos, selecione `compatibility = "legacy"` antes da conexão. Na ausência de ID, apenas um PLAYER com nome exatamente igual pode assumir a identidade local. Homônimos geram erro. Sem sala e época, o reúso de endereço permanece ambíguo. Esta etapa usa máscara 0. Retomadas com escopo e sem histórico confiável de sequência aguardam o suporte a Pong no Slice 3. Sem escopo, uma retomada incerta falha com `sequence_unavailable`. As instruções de teste de contrato e UDP ficam em `tests/slice2/README.md` no repositório.
+O padrão exige a identidade da v0.7.1. Para servidores antigos, selecione `compatibility = "legacy"` antes da conexão. Na ausência de ID, apenas um PLAYER com nome exatamente igual pode assumir a identidade local. Homônimos geram erro. Sem sala e época, o reúso de endereço permanece ambíguo. Esta etapa usa máscara 0. Na retomada com escopo e sem histórico local confiável de sequência, o SDK espera um Pong correlacionado e um estado completo posterior com o jogador. Sem escopo, uma retomada incerta falha com `sequence_unavailable`.
+
+### Recuperação e controles
+
+A admissão inicial e a retomada explícita permitem cinco tentativas em 4 segundos. Depois que o jogador já pôde jogar, uma perda de transporte dispara `on_connection_lost(reason, context)`. Consulte `context.retrying` para saber se a recuperação está em andamento. A reconexão automática comum admite nove tentativas em 8 segundos a partir da detecção. A confirmação encerra as tentativas e abre uma janela independente de 5 segundos para sincronizar. Pongs podem manter o transporte ativo além dos 4 segundos do watchdog e ainda assim ocorrer `sync_timeout`.
+
+Após 500 ms sem progresso do mundo, o SDK suspende os comandos e tenta parar uma direção ativa se a sequência for segura. O desaparecimento do jogador ou um conflito de sequência confirmado também suspende o controle. O mundo pode continuar visível. Um conflito permite uma transferência limitada para uma nova época. O servidor pode continuar movendo o avatar até receber um comando novo.
+
+`loci.get_input_revision()` retorna `nil` quando `get_my_entity()` está indisponível. A cada retorno ao jogo, o SDK publica um novo valor opaco antes dos callbacks. Compare apenas por igualdade. A leitura não consome o valor. Jogos que enviam apenas mudanças de direção podem perder uma interrupção e recuperação no mesmo `update` se consultarem apenas o jogador.
+
+```lua
+-- Preserve ultima_revisao entre quadros. Execute após loci.update(dt).
+local revisao = loci.get_input_revision()
+if revisao and controles_ativos and (revisao ~= ultima_revisao or direcao_mudou) then
+    local dx, dy = ler_direcao_atual() -- inclua (0, 0) ao soltar o controle
+    loci.send_move(dx, dy)
+    ultima_revisao = revisao
+end
+```
+
+Combine essa verificação com qualquer solicitação de nova leitura feita por `on_reconnected`. A recuperação no mesmo vínculo pode ser silenciosa. Não repita uma direção salva nem ações pontuais. Consulte os [testes de recuperação](tests/slice3/README.md).
 
 ---
 
