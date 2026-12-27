@@ -3,6 +3,9 @@
 -- Formats and writes chronological network performance logs to disk.
 -- ============================================================================
 
+local modname = ... or "loci.telemetry.exporter"
+local prefix = modname:match("^(.-)telemetry%.exporter$") or "loci."
+local ids = require(prefix .. "uint64")
 local exporter_module = {}
 
 function exporter_module.export_csv(stats, filepath)
@@ -31,9 +34,9 @@ function exporter_module.export_csv(stats, filepath)
                 local idx = ((start_idx - 1 + i) % stats.max_csv_rows) + 1
                 local row = stats.csv_rows[idx]
                 table.insert(lines, string.format(
-                    "%d,%d,%.2f,%.2f,%.2f,%.2f,%.1f\n",
+                    "%d,%s,%.2f,%.2f,%.2f,%.2f,%.1f\n",
                     row.client_time_ms,
-                    row.server_tick,
+                    ids.decimal(row.server_tick),
                     row.rtt_ms,
                     row.jitter_ms,
                     row.delta_snapshot_ms,
@@ -62,9 +65,9 @@ function exporter_module.export_csv(stats, filepath)
         local idx = ((start_idx - 1 + i) % stats.max_csv_rows) + 1
         local row = stats.csv_rows[idx]
         file:write(string.format(
-            "%d,%d,%.2f,%.2f,%.2f,%.2f,%.1f\n",
+            "%d,%s,%.2f,%.2f,%.2f,%.2f,%.1f\n",
             row.client_time_ms,
-            row.server_tick,
+            ids.decimal(row.server_tick),
             row.rtt_ms,
             row.jitter_ms,
             row.delta_snapshot_ms,

@@ -9,6 +9,7 @@ local socket = require("socket")
 local modname = ... or "loci"
 local prefix = (modname:match("^(.-)init$") or (modname .. ".")):gsub("%.+$", ".")
 
+local ids = require(prefix .. "uint64")
 local entity_mod = require(prefix .. "entity")
 local obstacle_mod = require(prefix .. "obstacle")
 local schema_mod = require(prefix .. "network.schema")
@@ -98,7 +99,7 @@ local loci = {
     _delayed_outbound_queue = {},
     _player_name = nil,
     _session_token = nil,
-    _base_path = "lib/",
+    _base_path = nil,
     _entities_list_cache = nil,
     _obstacles_list_cache = nil,
     _public_obstacles_list = nil,
@@ -180,6 +181,11 @@ function loci._send_join_intent()
 end
 
 function loci.connect(host, port, player_name, base_path, tick_rate, session_token)
+    -- A local schema error must not change credentials, socket or live state.
+    if not schema_mod.load(base_path or loci._base_path) then
+        return false, "invalid_local_schema"
+    end
+    loci._schema_loaded = true
     reset_session_state()
     loci.my_entity_id = nil
     loci.entities = {}
@@ -205,20 +211,8 @@ function loci.connect(host, port, player_name, base_path, tick_rate, session_tok
     loci._udp = transport_mod.create_udp(host, port)
     loci._player_name = player_name
 
-    local schema_loaded, _, _ = schema_mod.load(loci._base_path)
-    loci._schema_loaded = schema_loaded
-
-    if schema_loaded then
-        loci._send_join_intent()
-        return true
-    else
-        print("[Error] Could not load game_packets schema definition. Aborting network.")
-        if loci._udp then
-            transport_mod.close_udp(loci._udp)
-            loci._udp = nil
-        end
-        return false
-    end
+    loci._send_join_intent()
+    return true
 end
 
 function loci.resume(host, port, player_name, session_token, base_path, tick_rate)
@@ -405,18 +399,21 @@ function loci._handle_world_state(state)
     local now = state._receive_time or loci._mock_time or socket.gettime()
     loci._last_packet_received_time = now
 
+    local tick = state.tick ~= nil and assert(ids.normalize(state.tick)) or nil
+    local timestamp = state.timestamp ~= nil and assert(ids.normalize(state.timestamp)) or nil
+
     -- Feed NetworkStats telemetry (PR #2)
     if loci.network_stats then
-        loci.network_stats:record_snapshot(state.tick, now)
+        loci.network_stats:record_snapshot(tick, now)
         local fps = 60.0
         if love and love.timer and love.timer.getFPS then
             fps = love.timer.getFPS()
         end
-        loci.network_stats:record_telemetry_row(math.floor(now * 1000), state.tick, fps)
+        loci.network_stats:record_telemetry_row(math.floor(now * 1000), tick, fps)
     end
 
     -- Count stale packets in telemetry without applying their world state.
-    if state.tick and state.tick > 0 and loci._last_state_tick and state.tick <= loci._last_state_tick then
+    if tick and loci._last_state_tick and not ids.compare_ids(loci._last_state_tick, tick) then
         return
     end
     loci._last_state_received_time = now
@@ -435,21 +432,21 @@ function loci._handle_world_state(state)
     end
 
     -- Auto-detect server tick rate from authoritative timestamp and tick delta
-    if state.tick and state.tick > 0 then
-        if state.timestamp and state.timestamp > 0 then
+    if tick ~= nil then
+        if timestamp and timestamp ~= 0 then
             if loci._last_state_tick and loci._last_state_timestamp then
-                local dticks = state.tick - loci._last_state_tick
-                local dtime = state.timestamp - loci._last_state_timestamp
-                if dticks > 0 and dtime > 0 then
+                local dticks = ids.delta(tick, loci._last_state_tick)
+                local dtime = ids.delta(timestamp, loci._last_state_timestamp)
+                if dticks and dtime and dticks > 0 and dtime > 0 then
                     local estimated_rate = math.floor((dticks * 1000.0 / dtime) + 0.5)
                     if estimated_rate >= 10 and estimated_rate <= 240 then
                         loci.server_tick_rate = estimated_rate
                     end
                 end
             end
-            loci._last_state_timestamp = state.timestamp
+            loci._last_state_timestamp = timestamp
         end
-        loci._last_state_tick = state.tick
+        loci._last_state_tick = tick
     end
 
     -- Match state synchronization
@@ -472,12 +469,12 @@ function loci._handle_world_state(state)
 
     if state.entities then
         for _, raw_ent in ipairs(state.entities) do
-            local entity_id = raw_ent.id
+            local entity_id = assert(ids.normalize(raw_ent.id))
             local name = raw_ent.name
 
             -- Detect my_entity
             if loci.my_entity_id == nil and name == loci._player_name then
-                loci.my_entity_id = raw_ent.id
+                loci.my_entity_id = entity_id
                 if loci._is_reconnecting then
                     loci._is_reconnecting = false
                     just_reconnected_id = loci.my_entity_id
@@ -570,7 +567,7 @@ function loci._handle_world_state(state)
             if loci.on_entity_despawned then
                 local ok, err = pcall(loci.on_entity_despawned, id, ent)
                 if not ok then
-                    print("[Warning] on_entity_despawned callback error for entity " .. tostring(id) .. ": " .. tostring(err))
+                    print("[Warning] on_entity_despawned callback error for entity " .. ids.decimal(id) .. ": " .. tostring(err))
                 end
             end
             loci.entities[id] = nil
@@ -585,7 +582,7 @@ function loci._handle_world_state(state)
     local new_obstacles = {}
     if state.obstacles then
         for _, raw_obs in ipairs(state.obstacles) do
-            local obs_id = raw_obs.id
+            local obs_id = assert(ids.normalize(raw_obs.id))
             local obs = loci.obstacles[obs_id]
             local is_new = false
             if not obs then
@@ -627,7 +624,7 @@ function loci._handle_world_state(state)
                 dir_x = entity_mod.bits_to_float(act.target_direction.x_bits)
                 dir_y = entity_mod.bits_to_float(act.target_direction.y_bits)
             end
-            local ent = loci.entities[act.entity_id]
+            local ent = loci.entities[ids.normalize(act.entity_id)]
             if ent and loci.on_action_cast then
                 loci.on_action_cast(ent, act.ability_id, dir_x, dir_y)
             end
@@ -635,7 +632,7 @@ function loci._handle_world_state(state)
     end
 
     -- Record snapshot in circular buffer for remote entity interpolation (Phase 1 - ADR 0001)
-    buffer_mod.record_snapshot(loci._snapshot_buffer, state.tick, now, loci.entities, loci._max_snapshot_history or 20)
+    buffer_mod.record_snapshot(loci._snapshot_buffer, tick, now, loci.entities, loci._max_snapshot_history or 20)
 end
 
 function loci._handle_response(resp)

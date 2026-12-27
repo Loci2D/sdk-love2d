@@ -35,9 +35,9 @@ sdk-love2d/
 
 ## Schema Loading Mechanism
 
-`loci_client.lua` is designed for maximum fault tolerance across different environments:
-1. **Pure-Lua Parser (`protoc.lua`):** Parses and registers `.proto` text schemas at runtime without requiring external compiler binaries.
-2. **Pre-compiled Descriptor (`game_packets.pb`):** If runtime parsing is bypassed or unnecessary, the SDK loads the binary descriptor directly via `pb.loadfile()`.
+Both descriptor paths require the native `pb` module. The SDK looks for `game_packets.proto` first and uses `game_packets.pb` when the text is absent. Pass a directory as `base_path` to select that directory only. The selected descriptor must match the bundled v0.7.1 contract even for older peers. A missing or incompatible schema makes `connect` or `resume` return `false` before sending or changing an existing session. Correct the path and retry.
+
+Entity and obstacle IDs, callback keys and snapshot ticks are numbers through `9007199254740991` and canonical decimal strings above that through `18446744073709551615`. Keep these keys intact. Converting a large string with `tonumber` can merge two different IDs.
 
 ---
 

@@ -5,6 +5,7 @@
 
 local current_module = ... or "loci.telemetry.stats"
 local prefix = current_module:match("^(.-)stats$") or ""
+local ids = require(prefix:gsub("telemetry%.$", "") .. "uint64")
 local exporter = require(prefix .. "exporter")
 
 local CircularBuffer = {}
@@ -133,6 +134,7 @@ end
 
 function NetworkStats:record_snapshot(server_tick, client_time_sec)
     client_time_sec = client_time_sec or (os.clock and os.clock() or 0)
+    server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or nil
 
     -- 1. Delta snapshot arrival and received frequency (Hz)
     if self.last_snapshot_time ~= nil then
@@ -151,15 +153,20 @@ function NetworkStats:record_snapshot(server_tick, client_time_sec)
     self.last_snapshot_time = client_time_sec
 
     -- 2. Loss & Reorder evaluation from server_tick delta
-    if server_tick and server_tick > 0 then
+    if server_tick and server_tick ~= 0 then
         if self.last_server_tick == nil then
             self.last_server_tick = server_tick
             self.total_packets_received = 1
             self.total_packets_expected = 1
             self.loss_pct = 0.0
         else
-            local dtick = server_tick - self.last_server_tick
-            if dtick > 0 then
+            if ids.compare_ids(self.last_server_tick, server_tick) then
+                local dtick = ids.delta(server_tick, self.last_server_tick)
+                if not dtick then
+                    -- An unrepresentable gap cannot supply a numeric loss sample.
+                    self.last_server_tick = server_tick
+                    return
+                end
                 self.total_packets_received = self.total_packets_received + 1
                 self.total_packets_expected = self.total_packets_expected + dtick
                 self.last_server_tick = server_tick
@@ -180,7 +187,7 @@ function NetworkStats:record_telemetry_row(client_time_ms, server_tick, fps)
     local row = self.csv_rows[self.csv_index]
     if row then
         row.client_time_ms = client_time_ms or 0
-        row.server_tick = server_tick or (self.last_server_tick or 0)
+        row.server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or (self.last_server_tick or 0)
         row.rtt_ms = self.rtt
         row.jitter_ms = self.jitter
         row.delta_snapshot_ms = self.delta_snapshot_ms

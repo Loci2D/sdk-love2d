@@ -4,6 +4,9 @@
 -- ============================================================================
 
 local socket = require("socket")
+local modname = ... or "loci.network.protocol"
+local prefix = modname:match("^(.-)network%.protocol$") or "loci."
+local ids = require(prefix .. "uint64")
 local protocol_module = {}
 
 function protocol_module.encode_game_packet(pb, sequence_id, now_sec, intent_table)
@@ -70,7 +73,9 @@ function protocol_module.send_intent(ctx, schema, intent_table)
     local pb = schema.get_pb()
     if not pb or not ctx._schema_loaded or not ctx._udp then return end
 
-    ctx._sequence_id = (ctx._sequence_id or 0) + 1
+    local sequence, err = ids.increment(ctx._sequence_id or 0)
+    if not sequence then return false, err end
+    ctx._sequence_id = sequence
     local now_sec = ctx._mock_time or socket.gettime()
 
     if not ctx._inflight_intents then
