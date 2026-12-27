@@ -81,6 +81,10 @@ local function failure(ctx, owner, code)
             if ctx._active == owner.known then retire(ctx) end
         end
     elseif owner == ctx._active then
+        local b = ctx._candidate
+        if code == "server_disconnect" and b and b.operation == exceptional and b.known == owner then
+            cancel(ctx)
+        end
         retire(ctx)
     else
         return
@@ -312,7 +316,9 @@ function session.world(ctx, a, tick, player, ack, received, now)
     if result == "exhausted" then return session.fail(ctx, a, "sequence_unavailable") end
     if result == "contradiction" then
         a.unsafe = true
+        a.stall_stop = nil
         suspend(ctx, a)
+        a.outbound = simulator.filter(a.outbound, function(item) return not item.stall_stop end)
         if a.movement.unarmed or ctx._candidate or not nonempty(a.token) then
             return session.fail(ctx, a, "sequence_unavailable")
         end
@@ -326,7 +332,7 @@ end
 
 function session.publish(ctx, a, player)
     if not player or a.needs_floor then return end
-    a.state, a.wait, a.sync_deadline = "READY", nil, nil
+    a.state, a.wait, a.sync_deadline, a.stall_stop = "READY", nil, nil, nil
     if a.unsafe then return end
     if not a.revision then
         a.revision = setmetatable({}, {__metatable = false})
@@ -368,26 +374,40 @@ local function expire(ctx, now, events)
         local admission = b and b.deadline or math.huge
         local watchdog = a and a.watchdog or math.huge
         local sync = a and a.sync_deadline or math.huge
-        if a and a.state == "READY" then
-            local stall = a.committed + .5
-            if now >= stall then
-                -- A pause can span terminal deadlines. Never replay a missed stop.
-                if now < watchdog and now < stall + 5 and protocol.playable(a)
-                    and (ctx._active_move_dx ~= 0 or ctx._active_move_dy ~= 0) then
-                    ctx._send_move_packet(0, 0)
-                    if ctx._active ~= a then return end
+        local earliest = math.min(watchdog, sync, admission)
+        local stall = (a and a.state == "READY" and a.committed) and (a.committed + .5) or math.huge
+        local failed = false
+        if now >= stall and stall < earliest then
+            -- A pause can span terminal deadlines. Never replay a missed stop.
+            if now < watchdog and now < stall + 5 and protocol.playable(a)
+                and (ctx._active_move_dx ~= 0 or ctx._active_move_dy ~= 0) then
+                a.outbound = simulator.filter(a.outbound, function(item) return not item.gameplay end)
+                local token = {}
+                a.stall_stop = token
+                local ok, err = protocol.send_intent(ctx, a, {move = {direction = {x_bits = 0, y_bits = 0}}}, {stall_stop = token})
+                if not ok then
+                    a.stall_stop = nil
+                    if err == "sequence_unavailable" then
+                        events[#events+1] = failure(ctx, a, err)
+                        failed = true
+                    end
                 end
+            end
+            if not failed and ctx._active == a then
                 wait_for_state(ctx, a, "STATE_STALLED", stall)
                 sync = a.sync_deadline
+                earliest = math.min(watchdog, sync, admission)
             end
         end
-        if now < math.min(watchdog, sync, admission) then break end
-        if watchdog <= sync and watchdog <= admission then
-            events[#events+1] = lost(ctx, a, b, now, watchdog == admission)
-        elseif sync <= admission then
-            events[#events+1] = failure(ctx, a, "sync_timeout")
-        else
-            events[#events+1] = failure(ctx, b, "join_timeout")
+        if not failed then
+            if now < earliest then break end
+            if watchdog <= sync and watchdog <= admission then
+                events[#events+1] = lost(ctx, a, b, now, watchdog == admission)
+            elseif sync <= admission then
+                events[#events+1] = failure(ctx, a, "sync_timeout")
+            else
+                events[#events+1] = failure(ctx, b, "join_timeout")
+            end
         end
     end
 end

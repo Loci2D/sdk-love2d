@@ -74,7 +74,7 @@ if revisao and controles_ativos and (revisao ~= ultima_revisao or direcao_mudou)
 end
 ```
 
-Combine essa verificação com qualquer solicitação de nova leitura feita por `on_reconnected`. A recuperação no mesmo vínculo pode ser silenciosa. Não repita uma direção salva nem ações pontuais. Consulte os [testes de recuperação](tests/slice3/README.md).
+Combine essa verificação com qualquer solicitação de nova leitura feita por `on_reconnected`. A recuperação no mesmo vínculo pode ser silenciosa. Não repita uma direção salva nem ações pontuais. As instruções dos testes de contrato e UDP de recuperação ficam em `tests/slice3/README.md` no repositório.
 
 ---
 

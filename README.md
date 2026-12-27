@@ -74,7 +74,7 @@ if revision and controls_enabled and (revision ~= last_revision or direction_cha
 end
 ```
 
-Combine this check with any resample requested by `on_reconnected`. Recovery on the same binding can be silent. Never replay a saved direction or a discrete action. See [recovery tests](tests/slice3/README.md).
+Combine this check with any resample requested by `on_reconnected`. Recovery on the same binding can be silent. Never replay a saved direction or a discrete action. The source checkout includes recovery contract and UDP instructions in `tests/slice3/README.md`.
 
 ---
 

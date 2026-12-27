@@ -222,11 +222,11 @@ function loci._send_move_packet(dx, dy)
 end
 
 function loci.send_move(dir_x, dir_y)
-    local a = command_owner()
-    if not a then return end
     local dx = tonumber(dir_x) or 0
     local dy = tonumber(dir_y) or 0
     if not (math.abs(dx) < math.huge and math.abs(dy) < math.huge) then return end
+    local a = command_owner()
+    if not a then return end
     a.decision = {}
     local prev_dx = loci._active_move_dx or 0
     local prev_dy = loci._active_move_dy or 0
@@ -378,7 +378,7 @@ function loci.update(dt)
             if loci.netcode and loci.netcode.prediction_enabled then
                 local revision = owner.revision
                 local valid = pred_mod.predict_local_player(entity, loci, dt, tick_rate, prediction_starved)
-                if owner ~= loci._active or revision ~= owner.revision then return end
+                if owner ~= loci._active or revision ~= owner.revision then break end
                 if valid ~= false then
                     recon_mod.decay_error(entity, dt, loci.netcode.error_decay_rate or 15.0)
                 end
@@ -390,7 +390,7 @@ function loci.update(dt)
         end
     end
 
-    session.update(loci, loci._settle())
+    if loci._active or loci._candidate then session.update(loci, loci._settle()) end
 end
 
 local function sorted_ids(map)

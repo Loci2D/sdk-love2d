@@ -32,6 +32,8 @@ function protocol.handoff(owner, item, now)
         or (owner.sync_deadline and now >= owner.sync_deadline)) then return false end
     if item.gameplay and (not protocol.playable(owner) or item.revision ~= owner.revision
         or (item.kind == "move" and item.decision ~= owner.decision)) then return false end
+    if item.stall_stop and (owner ~= ctx._active or owner.unsafe
+        or owner.stall_stop ~= item.stall_stop) then return false end
     if item.join and (item.sequence ~= owner.latest or now >= owner.deadline) then return false end
     if not owner.udp:send(item.data) then return false end
     if item.join then
@@ -40,7 +42,7 @@ function protocol.handoff(owner, item, now)
         local pings = owner.pings
         if #pings == 32 then table.remove(pings, 1) end
         pings[#pings+1] = {sequence = item.sequence, timestamp = item.timestamp, time = now}
-    elseif item.gameplay then
+    elseif item.gameplay or item.stall_stop then
         protocol.prune(owner, now)
         local sent = owner.sent
         if #sent == 256 then table.remove(sent, 1) end
@@ -61,9 +63,11 @@ function protocol.deliver_encoded_packet(owner, data, now, item)
     return simulator.enqueue(owner.ctx, owner, "outbound", item)
 end
 
-function protocol.send_intent(ctx, owner, intent)
-    local gameplay = intent.move or intent.action
+function protocol.send_intent(ctx, owner, intent, meta)
+    local stall_stop = meta and meta.stall_stop or nil
+    local gameplay = (not stall_stop) and (intent.move ~= nil or intent.action ~= nil)
     if gameplay and not protocol.playable(owner) then return false end
+    if stall_stop and (owner ~= ctx._active or owner.unsafe or owner.stall_stop ~= stall_stop) then return false end
     local sequence = ids.increment(ctx._sequence_id)
     if not sequence then return false, "sequence_unavailable" end
     local now = ctx._now()
@@ -78,7 +82,8 @@ function protocol.send_intent(ctx, owner, intent)
     else
         if intent.join then owner.latest = sequence end
         protocol.deliver_encoded_packet(owner, data, now, {
-            sequence = sequence, join = intent.join ~= nil, gameplay = gameplay ~= nil,
+            sequence = sequence, join = intent.join ~= nil, gameplay = gameplay,
+            stall_stop = stall_stop,
             ping = intent.ping ~= nil, timestamp = math.floor(now * 1000),
             revision = gameplay and owner.revision, decision = intent.move and owner.decision,
             kind = intent.move and "move" or intent.action and "action",

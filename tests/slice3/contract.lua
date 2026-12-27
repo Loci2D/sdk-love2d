@@ -836,3 +836,96 @@ assert(restored[1][1] == revision())
 print("TRACE order",obstacles[1].id,obstacles[2].id,obstacles[3].id,events[1][1],restored[1][2],last().sequence_id)
 sdk.disconnect()
 assert(live == 0)
+
+-- P1-01: R-01.6 directional stop survives simulate_latency and purges obsolete moves.
+a = ready()
+sdk.netcode.simulate_latency = .050
+sdk.send_move(1,0)
+assert(#sends("move") == 0 and #a.outbound == 1 and a.outbound[1].gameplay)
+step(.5)
+assert(a.state == "AWAITING_STATE" and a.wait == "STATE_STALLED" and not revision())
+assert(#sends("move") == 0)
+local stall_stops, queued_gameplay = 0, 0
+for _, item in ipairs(a.outbound) do
+    if item.stall_stop then stall_stops = stall_stops + 1 end
+    if item.gameplay then queued_gameplay = queued_gameplay + 1 end
+end
+assert(stall_stops == 1 and queued_gameplay == 0)
+step(.55)
+local moves = sends("move")
+assert(#moves == 1)
+assert(moves[1].intent.move.direction.x_bits == 0 and moves[1].intent.move.direction.y_bits == 0)
+assert(a.movement.last == moves[1].sequence_id)
+
+-- P1-01 control: early recovery cancels a delayed stall_stop before handoff.
+a = ready()
+sdk.netcode.simulate_latency = .050
+sdk.send_move(1,0)
+step(.5)
+assert(a.stall_stop)
+world(a,1)
+assert(a.state == "READY" and not a.stall_stop)
+step(.56)
+assert(#sends("move") == 0)
+
+-- P1-02: evaluate B's earlier deadline before A's stall at UINT64_MAX.
+a = ready()
+step(0)
+local b = start()
+assert(b.deadline == 4)
+time = 3.6
+world(a,1) -- a.committed = 3.6 => stall = 4.1 > b.deadline = 4.0
+sdk._sequence_id = "18446744073709551615"
+sdk._active_move_dx, sdk._active_move_dy = 1, 0
+step(4.2)
+check(1,"join_timeout","initial",false,false)
+check(2,"sequence_unavailable","session",false,false)
+assert(live == 0 and #events == 2)
+
+-- P1-03: prediction handler causing stall must not skip session.update polling.
+a = ready()
+local stalled_once = false
+sdk.set_prediction_handler(function()
+    if not stalled_once then
+        stalled_once = true
+        time = .5
+    end
+    return true
+end)
+queue(a,snapshot(a,1))
+sdk.update(.02)
+assert(stalled_once and a.state == "READY" and revision() ~= nil and #a.udp.inbox == 0)
+sdk.set_prediction_handler(nil)
+
+-- P1-04: fatal server Disconnect on unsafe A cancels internal SEQUENCE_RECOVERY B.
+a = ready()
+for i=1,3 do world(a,i,99) end
+assert(a.unsafe and sdk._candidate and sdk._candidate.operation == "SEQUENCE_RECOVERY")
+local udp_a, udp_b = a.udp, sdk._candidate.udp
+deliver(a,response(0,"Disconnect: Server Error",a.epoch,"",0))
+assert(live == 0 and not sdk._active and not sdk._candidate)
+assert(udp_a.closes == 1 and udp_b.closes == 1)
+check(1,"server_disconnect","session",false,false)
+assert(#events == 1)
+
+-- P1-04 control: explicit candidate C survives fatal server Disconnect on A.
+a = ready()
+local c = start()
+deliver(a,response(0,"Disconnect: Server Error",a.epoch,"",0))
+assert(live == 1 and not sdk._active and sdk._candidate == c)
+check(1,"server_disconnect","session",false,false)
+sdk.disconnect()
+assert(live == 0)
+
+-- P2-01: non-finite move inputs at UINT64_MAX must not fail the session.
+a = ready()
+local saved_rev = revision()
+sdk._sequence_id = "18446744073709551615"
+sdk.send_move(0/0, 0)
+sdk.send_move(math.huge, 0)
+sdk.send_move(0, -math.huge)
+assert(sdk._active == a and revision() == saved_rev and #events == 0)
+sdk.disconnect()
+assert(live == 0)
+
+print("PASS Slice 3 review regressions (P1-01..P1-04, P2-01)")
