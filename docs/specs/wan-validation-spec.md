@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -20,7 +20,7 @@ For the [SL-02 cases](session-lifecycle-spec.md#sdk-review-sl-02-acceptance-matr
 
 For [SL-03](session-lifecycle-spec.md#sdk-review-sl-03-acceptance-matrix) pair controlled commits with a live UDP run against v0.7.1. Hold a real movement from the previous client, preserve its source address across simulated process restart and release it only after the R-02 floor is committed. Verify the intervening future ACK on distinct ticks. Rebind from a distinct address and match the first fresh movement send to the new epoch's authoritative ACK. Correlate actual sends and commits in `events.csv` and `telemetry.csv` with the SL-03.7 fields, local bounds and callback outcomes. Reconstruct the streak, operation count and rearming independently. Preserve exact decimal values without storing credentials. A socket change, readiness or visible displacement alone cannot prove server consumption.
 
-**G2 · Network profiles and G3 · Correction limits.** Values for jitter, loss and reordering apply independently in each direction. The table lists nominal round-trip time and the base delay to inject on each leg. Measure effective RTT. Stress also exercises loss bursts and 6.2 s outages. Distinguish link interruption from an application pause.
+**G2 · Network profiles and G3 · Correction limits.** Values for jitter, loss and reordering apply independently in each direction. The table lists nominal round-trip time and the base delay to inject on each leg. Measure effective RTT. Stress also exercises loss bursts and 6.2 s outages. Distinguish link interruption from an application pause. Apply the [WAN-02 impairment semantics](#impairment-semantics).
 
 | Profile | RTT (ms) | One way (ms) | Jitter (ms) | Loss | Reordering | P95 (world_units) | P99 (world_units) | Max (world_units) | Unwarranted hard snaps |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -441,3 +441,112 @@ Use isolated short traces with predetermined expected outcomes. An injected defe
 | 22 · Mixed faults | Preserve the observed functional defect while invalidating the run for damaged required evidence. | WAN-01.6 |
 | 23 · Missed control | Make an evaluator accept a known defective trace. The supervising runner must fail qualification and block dependent acceptance. | WAN-01.1, WAN-01.7 |
 | 24 · Observer effect | Compare independent observations with capture enabled and disabled for both models. Preserve decisions, wire behavior, callbacks and physics under identical simulated conditions. Check costs separately. | WAN-01.1, WAN-01.8 |
+
+## WAN-02 Reproducible network simulation
+
+**B.2, datagram alternative 2, scheduling policy 2 and profile option B.** Freeze the network inputs independently of the SDK. The [development uplink](../../loci/network/protocol.lua#L45-L90) can drop work before a socket send. Both it and the [downlink](../../loci/network/transport.lua#L81-L118) use the global random stream. A seed alone cannot isolate the network from the game or the opposite direction.
+
+**Planning evidence.** On the Lua 5.1 baseline with seed 2071, consume one game draw and call the downlink delay function at 50 ± 15 ms. The observed delay changed from 63.68 ms to 42.73 ms when either another game draw or an uplink jitter draw intervened. Disabled uplink simulation preserved the first result. These values illustrate coupling on that host. They are not portable golden values.
+
+### Execution modes
+
+| Mode | Responsibility | Evidence boundary |
+|---|---|---|
+| Virtual datagram transport | Accelerated headless runs with controlled clocks, peers and exact timing | Observe successful handoff, network events, delivery to the receiving queue and actual processing separately. |
+| Independent UDP proxy | Extracted SDK with published v0.7.1 in single-room and RoomManager modes | Correlate socket results, proxy ingress and egress, observed peer effects and processing. Preserve or change the server-visible source address as the scenario requires. |
+| Existing SDK simulator | Local development and isolated tests of local queues and failures | Preserve existing public options. Disable internal impairments during external acceptance to avoid applying them twice. |
+
+Use a common versioned trace contract in both QA modes. The proxy cannot prove receipt by the peer merely by forwarding a datagram. Record host timing and traffic differences separately from the virtual reference. Keep the acceptance machinery outside the distributed SDK. The link operates on opaque encoded datagrams. Adapters own protocol correlation, without exporting secrets or raw payloads.
+
+### Transmission boundary
+
+| Event | Effective sends | Network consequence |
+|---|---:|---|
+| Sequence allocation, encoding failure or pending local work | 0 | No transmission ordinal |
+| Cancellation, local discard or failed transport handoff | 0 | No network loss or in-flight packet |
+| Successful socket send or equivalent virtual acceptance | 1 | Assign one original transmission ordinal |
+| Accepted then lost | 1 | Preserve send history and record downstream loss |
+| Accepted then delayed or reordered | 1 | Preserve the original send time and actual arrival order |
+| Accepted then duplicated | 1 | Trace copies independently under the original ordinal |
+| Subsequent successful application retry | 1 additional | Assign a new ordinal even for identical bytes |
+
+Apply this boundary to every datagram, including individual keyframe fragments, obstacle chunks and control traffic. With independent loss probability `p`, six required datagrams have probability `1 − (1 − p)^6` of at least one loss before repair. At 5% that is about 26.49%. Dropping complete messages at 5% would understate recovery pressure.
+
+Local cancellation affects only unsent work. Closing a socket, replacing a session, changing epoch or suspending control cannot recall accepted traffic. Preserve its original route and send evidence. A closed destination may prevent receipt. Record that outcome separately. Never transfer a packet to a replacement owner by changing its recorded scope. Apply [PR-01](prediction-reconciliation-spec.md#send-history-and-simulation-time) and D4 when deciding ACK applicability. A successful send alone proves no server consumption.
+
+### Frozen directional schedules
+
+Generate schedules before execution. Freeze the generator version, parameters, scenario, link topology, rate, seed and schedule with R-06. Key ordinal decisions independently by link, direction, fault kind and original transmission ordinal. Use the external clock for timed episodes. A copy shares its original ordinal. A missing or extra send must remain visible within its flow and leave other streams unchanged. Never realign the trace to SDK decisions, protocol sequences or movement IDs. Do not draw from `math.random()` during acceptance replay. Replay the same inputs across runtimes and loaders even if actual traffic differs.
+
+| Trace fields | Meaning |
+|---|---|
+| `trace_version`, `scenario_id`, `seed` | Reproducible frozen input identity |
+| `link_id`, `direction` | Controlled route and client-to-server or server-to-client direction |
+| `transmission_ordinal`, `copy_id` | Independent original and copy identity within the flow |
+| `fault_kind` | Ordinary impairment or explicit episode, with separate causes for concurrent decisions |
+| `scheduled_time`, `observed_time` | Intended and observed instants with event type, unit and clock domain |
+
+Retain the schedule as a versioned input. Correlate applied decisions, actual sends, copies, losses, pending traffic and observations in the four [R-05 artifacts](#r-05-evidence-integrity) under [WAN-01](#origin-and-publication). Record planned and actual counts separately. Report exhausted or missing required trace data as `INVALID`. A proven SDK divergence under a correctly executed schedule remains a functional finding.
+
+Use a controlled monotonic timeline. Preserve sub-tick precision and compare absolute deadlines before rounding reports. Resolve simultaneous network deliveries in frozen link, direction, transmission and copy order. Preserve causal order for events created at that instant. Apply [RF-02](session-lifecycle-spec.md#rf-02-deadline-precedence) at SDK processing time, including strict expiry at equality and chronology after a pause. Network tie ordering cannot override session deadlines.
+
+### Impairment semantics
+
+Keep all [G2 profile values](#d5-wan-acceptance). Apply the following semantics independently in each direction. Calibrate and freeze additional parameters before blind evaluation.
+
+| Condition | Rule |
+|---|---|
+| Latency | Inject the one-way base on each leg. Measure observed RTT separately. |
+| Jitter | Add a uniform offset within the signed G2 range. Record natural order changes. |
+| Ordinary loss | Independently drop each accepted original at the configured probability for its direction. |
+| Explicit reordering | Independently select additional holds on surviving traffic using G2. Initially use a uniform 1–3 scenario tick intervals, about 33.33–100 ms at 30 Hz. Count holds and actual inversions separately. |
+| Duplication | Inject identified copies in directed scenarios. Add no standing G2 duplication rate. |
+| Loss burst | Schedule a distinct episode. Preserve the ordinary loss decisions and attribute each actual drop once. |
+| Link interruption | For 6,200 ms drop transmissions entering the affected link during `[start, end)`. Preserve already in-flight traffic unless the trace explicitly drops it. Client updates and the server continue. |
+| Application pause | For a separate 6,200 ms stop client processing while external time, the peer and the link continue. Model bounded receive buffering. Observe accumulated expirations on resume. |
+
+Keep the SDK's [D3.7 budgets](session-lifecycle-spec.md#d3-deadlines-and-capacity) across both sockets separate from simulator storage, host buffers and R-05 collection. Bound and record each. Distinguish intended link loss, destination unavailability, SDK drops and instrumentation failures. No simulator overflow may masquerade as an injected or SDK drop.
+
+### Simulator qualification
+
+Before trusting a baseline or acceptance run, independently replay small known schedules with successful and defective controls. Verify both directions, event ordering, original and copy identities, applied faults and terminal accounting. At a fixed cutoff reconcile originals plus generated copies with delivered, dropped and still pending datagrams at the same boundary. Separately account for processing and peer effects. Verify that a deliberately broken schedule or count fails qualification and blocks dependent acceptance. Use WAN-01 verdicts for runs. A compromised simulator yields `INVALID`. Complete evidence of an SDK violation yields `FAIL`. Require every mandatory criterion for `PASS`.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WAN-02.1 · Separation | Preserve development options. Use independent virtual transport and live UDP proxy for their respective QA obligations. |
+| WAN-02.2 · Single impairment layer | Disable SDK degradation during external acceptance. Test local failures and queues separately. |
+| WAN-02.3 · Handoff | Apply the transmission boundary per encoded datagram. Count actual sends independently of attempts, copies and consumption. |
+| WAN-02.4 · In-flight ownership | Preserve accepted traffic, route and evidence across local cancellation, closure, rebind and suspension. |
+| WAN-02.5 · Time and schedules | Freeze independent directional schedules, impairment semantics and stable ordering. Preserve RF-02 and distinguish pause from outage. |
+| WAN-02.6 · Capacity | Separate SDK, link, host and collector budgets. Attribute losses and invalidate compromised evidence. |
+| WAN-02.7 · Qualification | Verify known outcomes, fault attribution, conservation and negative controls independently before accepting results. |
+| WAN-02.8 · Reuse | Keep the link protocol-agnostic. Exercise both generic models, runtimes, loaders and required real UDP routes without Arena. |
+
+### SDK review WAN-02 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Runtime parity | Replay a frozen schedule on Lua 5.1 and LuaJIT. Unrelated game random draws cannot change impairments. | WAN-02.1, WAN-02.5 |
+| 02 · Loader parity | Replay the same controlled traffic with text and binary descriptors. Verify one impairment layer and the same decisions. | WAN-02.2, WAN-02.8 |
+| 03 · Direction isolation | Vary uplink activity without consuming downlink decisions. Check jitter and explicit holds independently. | WAN-02.5 |
+| 04 · Extra send | Add a send on one link. Expose the divergence without shifting unrelated flows or realigning the trace. | WAN-02.3, WAN-02.5 |
+| 05 · Encoding failure | Allocate a sequence and fail encoding. Observe no handoff or network ordinal. | WAN-02.3 |
+| 06 · Local cancellation | Cancel delayed work before dispatch in an isolated development queue test. Preserve zero sends. | WAN-02.2, WAN-02.4 |
+| 07 · Transport failure | Reject a local send. Verify no fictitious downstream loss or eligible movement send. | WAN-02.3 |
+| 08 · Downstream loss | Accept and then drop a movement. Preserve one send without inventing consumption. | WAN-02.3, WAN-02.7 |
+| 09 · Natural inversion | Force jitter alone to invert delivery. Record no explicit hold. | WAN-02.5 |
+| 10 · Directed hold | Verify additional delay, an actual inversion and a separate hold without inversion. | WAN-02.5, WAN-02.7 |
+| 11 · Duplicate | Deliver two copies of one send. Reconcile identities and prevent duplicate SDK effects. | WAN-02.3, WAN-02.7 |
+| 12 · Lost fragment | Drop one required fragment. Prevent partial commit and verify subsequent recovery. Repeat with geometry chunks. | WAN-02.3, WAN-02.8 |
+| 13 · Epoch replacement | Deliver old traffic after an epoch change. Preserve its route and exclude stale effects. | WAN-02.4 |
+| 14 · Rebind | Hold a move across rebind. Observe the old source and new binding independently over UDP. | WAN-02.1, WAN-02.4 |
+| 15 · Late rejection | Deliver a rejection after replacement. Verify original scope and callback eligibility. | WAN-02.4 |
+| 16 · Stop in transit | Suspend after a stop was accepted. Retain the datagram and cancel only unsent stale retries. | WAN-02.3, WAN-02.4 |
+| 17 · Link outage | Exercise 6,200 ms including both edges, prior traffic and an explicit in-flight drop variant. Check bursts separately. | WAN-02.4, WAN-02.5 |
+| 18 · Application pause | Pause for 6,200 ms with continued peer traffic. Verify bounded buffering, chronological expiry and no retry backlog. | WAN-02.5, WAN-02.6 |
+| 19 · Deadline tie | Deliver before, at and after expiry with tied packets. Preserve RF-02 regardless of incidental table order. | WAN-02.5 |
+| 20 · Two sockets | Saturate both transports. Verify shared D3.7 limits, timer progress, fairness and drop attribution. | WAN-02.6 |
+| 21 · Trace divergence | Inject an incorrect network decision. Fail qualification or invalidate a compromised run. Contrast a proven SDK regression. | WAN-02.5, WAN-02.7 |
+| 22 · Simulator saturation | Exhaust link capacity unexpectedly. Require explicit infrastructure evidence and block acceptance. | WAN-02.6, WAN-02.7 |
+| 23 · Published UDP | Use the extracted package against v0.7.1 in single-room and RoomManager modes. Check source routing and independently observed effects. | WAN-02.1, WAN-02.8 |
+| 24 · Cross-game reuse | Change rate, scale and motion for the second generic model. Reuse the link and qualification controls without game-specific branches. | WAN-02.7, WAN-02.8 |

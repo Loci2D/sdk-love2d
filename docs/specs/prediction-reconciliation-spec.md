@@ -69,6 +69,8 @@ Apply the [R-03 profile](session-lifecycle-spec.md#r-03-compatibility-profiles) 
 
 Keep local decisions identifiable before dispatch. Distinguish sequence allocation, encoding, queueing, cancellation, local failure, successful transport send, subsequent network loss and confirmed consumption. The [current simulator](../../loci/network/protocol.lua#L45-L90) can discard or delay an encoded packet. Only a successful send establishes a movement for ACK validation. A later send cannot retroactively legitimize a suspect ACK. A canceled command cannot reappear through replay.
 
+Use the [WAN-02 transmission boundary](wan-validation-spec.md#transmission-boundary) for both virtual and real UDP observations. A network copy shares the original send. A successful retry is a new transmission. Neither a trace ordinal nor downstream delivery proves movement consumption. Retain prior send evidence across suspension without carrying stale control into a new binding.
+
 ### Per-binding time estimate
 
 Map ticks to the injected monotonic timeline using a reference tick and local instant for the same binding. With a known positive simulation rate in ticks per second, estimate local seconds as `t_ref + (tick - tick_ref) / tick_rate`. Compare and subtract [exact ticks](session-lifecycle-spec.md#d4-exact-identifiers) before converting a safely representable difference. Reject unusable differences. The [server timestamp](https://github.com/Loci2D/loci2d/blob/v0.7.1/src/world/instance.rs#L1965) uses integer milliseconds per tick. At 30 Hz, 300 ticks produce 9,900 ms for 10 nominal seconds. Avoid accumulating this truncation or treating that timestamp as a synchronized clock.
