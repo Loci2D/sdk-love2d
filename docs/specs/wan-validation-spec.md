@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability) · [WANC-02](#wanc-02-verdict-hierarchy) · [WANC-03](#wanc-03-experiment-candidate-and-execution-identity) · [WANC-04](#wanc-04-requalification-and-evidence-reuse)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability) · [WANC-02](#wanc-02-verdict-hierarchy) · [WANC-03](#wanc-03-experiment-candidate-and-execution-identity) · [WANC-04](#wanc-04-requalification-and-evidence-reuse) · [WANC-05](#wanc-05-resuming-interrupted-acceptance)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -808,7 +808,7 @@ The supervisor derives the required set from the approved stage, suite and confi
 | Criteria | Approved limits, sampling and recovery rules, methodology, runner, simulator, collector and evaluator versions and qualification references |
 | Population | Stable run and episode IDs, target populations, required controls, case mappings, conditional obligations and partition assignments |
 
-Separate the [three WANC-03 identities](#three-identities-in-one-manifest) within each manifest. Record observed values alongside the intended values in results, leaving the frozen input unchanged. Check exact identity sets, multiplicities and dependencies. For example, 400 Full results for one scenario with one repeated ID and another missing are incomplete. Keep separate attempt identities and all failures. No selective replacement or double counting. Determine completeness independently of worker status, even after worker loss or an interrupted upload.
+Separate the [three WANC-03 identities](#three-identities-in-one-manifest) within each manifest. Record observed values alongside the intended values in results, leaving the frozen input unchanged. Check exact identity sets, multiplicities and dependencies. For example, 400 Full results for one scenario with one repeated ID and another missing are incomplete. Keep separate attempt identities and all failures. No selective replacement or double counting. Determine completeness independently of worker status, even after worker loss or an interrupted upload. Follow [WANC-05](#wanc-05-resuming-interrupted-acceptance) for any operational resumption.
 
 ### Suite artifacts and verdicts
 
@@ -1293,7 +1293,7 @@ Bind each observation to experiment, candidate, execution and logical obligation
 
 | Mode | Selection and authority |
 |---|---|
-| `ACCEPTANCE` | Account for the full frozen set for the applicable stage through required execution and explicitly permitted [evidence reuse](#wanc-04-requalification-and-evidence-reuse). Only the supervisor can authorize promotion under WAN-05 and WANC-02. |
+| `ACCEPTANCE` | Account for the full frozen set for the applicable stage through required execution and explicitly permitted [evidence reuse](#wanc-04-requalification-and-evidence-reuse). Use a [new linked acceptance execution](#resumption-boundary) for operational resumption. Only the supervisor can authorize promotion under WAN-05 and WANC-02. |
 | `REPRODUCTION` | Reference the original experiment, candidate, execution and selected run or episode IDs. Restore required initial state, trace prefix and causal context. Preserve the full original obligation set separately from the selected subset. |
 | `COMPARISON` | Run shared frozen obligations against distinct candidates, linking executions and reporting differences separately. For D5.1 compare only genuinely shared baseline capabilities and measurements. |
 
@@ -1405,7 +1405,7 @@ Assess all four dimensions even within one component. For each dependency apply 
 | `RERUN` | Repeat the affected execution work under the approved contract with qualified tools. Apply the full applicable acceptance gate. |
 | `NEW_ACCEPTANCE` | Freeze the revised experiment, apply [R-06](#r-06-measurement-protocol) change control and recalibration where required, and collect fresh blind acceptance evidence. |
 
-These actions describe work on evidence within the [WANC-03 modes](#logical-obligations-and-selective-execution). They add no execution mode or verdict. An acceptance decision must account for the complete frozen set. No action upgrades calibration, reproduction or comparison into acceptance.
+These actions describe work on evidence within the [WANC-03 modes](#logical-obligations-and-selective-execution). They add no execution mode or verdict. An acceptance decision must account for the complete frozen set. No action upgrades calibration, reproduction or comparison into acceptance. Distinguish correcting a QA defect from [resuming an externally interrupted suite](#interruption-decision-matrix).
 
 ### Invalidation matrix
 
@@ -1496,3 +1496,103 @@ For example, 95 keyframe recoveries at 300 ms and five at 1,500 ms give a Full n
 | 22 · Methodology revision | Change the metric definition while retaining all observations. Require a new experiment despite offline computability. | WANC-04.2, WANC-04.8 |
 | 23 · Simulator correction | Correct an applied fault under the same frozen schedule. Requalify and rerun dependent work without changing the intended experiment. | WANC-04.1, WANC-04.2 |
 | 24 · Unknown dependency | Fail to bound the impact. Repeat the corresponding battery and require new acceptance when contract continuity is unproven. | WANC-04.2, WANC-04.8 |
+
+## WANC-05 Resuming interrupted acceptance
+
+**B.2, complete run alternative 2.** A host can lose power after hundreds of completed runs. A new linked acceptance execution can preserve their evidence without reopening the failed attempt or selecting favorable results. A completed run is the smallest reusable unit. Workers and partitions can change. An episode inside an unfinished run cannot establish independent completion of that run.
+
+### Resumption boundary
+
+| Mode | Authority after an interruption |
+|---|---|
+| `ACCEPTANCE` | Start fresh or resume through a new linked execution covering the entire frozen set. Only the supervisor can authorize promotion. |
+| `REPRODUCTION` | Diagnose a selected obligation. No acceptance credit. |
+| `COMPARISON` | Compare candidates on shared obligations. No acceptance credit. |
+
+Retain the [three WANC-03 identities](#three-identities-in-one-manifest). For operational resumption keep the same experiment and functional candidate, allocate a fresh `execution_id` and isolate the new output root. A missing or interrupted completion leaves the original attempt `INVALID` even when no verdict file could be written. Record that determination in the supervisor's reconciliation. Preserve the original manifest, files, findings and any safely captured diagnostics. Never append to a prior output or synthesize a missing completion record.
+
+Require a verified frozen source manifest and independent evidence of the interruption and its scope. Distinguish host, scheduler or worker loss from SDK crashes, violated deadlines and defective tools. An external timeout alone cannot establish a harmless cause. Preserve proven violations even during an infrastructure failure. For unknown cause or uncertain scope repeat the corresponding battery under [WANC-04](#invalidation-matrix).
+
+### Frozen resumption plan
+
+Before executing additional work, reconcile the entire original set with every source attempt. Preserve [WANC-01 applicability](#obligation-classes), including controls and exclusions, stage, configuration requirements, seeds, schedules, criteria and population membership. Verify actual conditions, [WANC-03 equivalence](#equivalence-matrix), qualifications and [WANC-04 sufficiency](#sufficiency-and-qualification) for each proposed source and dependency. Account explicitly for missing work. Completeness of the original suite is not a prerequisite for recovering a complete run. Completeness of the new suite remains mandatory for promotion.
+
+| Source disposition | Freeze in the new suite manifest |
+|---|---|
+| Finalized and verified | Reference the original execution, logical run, artifacts and all findings, including failures. |
+| Interrupted | Preserve the reason and prior attempt reference. Repeat the entire run from the frozen initial conditions. |
+| Unstarted | Schedule the original obligation with its original ID and inputs. |
+| Invalidated | Record the affected dependency and required WANC-04 action. Resolve it before crediting dependent work. |
+
+Assign each logical run one planned disposition, independent of its favorable or adverse outcome. Keep all physical attempts and causes linked. Across successive resumptions follow the parent chain to the actual source for each obligation. Reject unresolved references, cycles, conflicting sources and duplicate credit. Freeze any replacement assignments before starting work. If a planned source later fails verification, block that decision and reassess in a fresh plan.
+
+Require all four [R-05 artifacts](#r-05-evidence-integrity) with verified final publication, readback and independent completion for every credited run. Reuse by reference to the immutable original. Restart unfinished runs in isolation, including every episode of a partially captured trace. Restore the prescribed initial world, binding setup, inputs, network schedule and clocks. No simulation checkpoints, partial CSV splicing, saved process state or worker-level completion shortcuts.
+
+### Interruption decision matrix
+
+| Prior evidence or change | Required treatment |
+|---|---|
+| Complete compatible `PASS` | Reuse after verification. Preserve the source identity. |
+| Proven functional `FAIL` | Carry the finding and block promotion. A later success cannot clear it. |
+| Proven statistical `FAIL` | Preserve the population failure. Do not reroll seeds or replace members. |
+| `INVALID` from a confirmed external interruption | Repeat the interrupted run in full. Keep verified independent runs. |
+| `INVALID` from a collector defect | Apply WANC-04 to all affected capture and downstream decisions. |
+| `INVALID` from a compromised simulator | Requalify and repeat all dependent executions under WANC-04. |
+| Never started | Perform the planned work normally in the new execution. |
+| `.partial` artifacts | Keep safely written diagnostics only. Give no acceptance credit. |
+| Finalized result with unverifiable integrity | Investigate loss and require fresh execution for affected proof. Preserve independent findings. |
+| Incompatible functional configuration | Reject the source for that obligation. Recheck identity and impact under WANC-03 and WANC-04. |
+| Changed functional candidate | Exit operational resumption. Apply WANC-04 to the new candidate and its dependencies. |
+| Changed experimental contract | Require new acceptance under the revised experiment. |
+| Divergent results under equivalent conditions | Preserve both, block promotion and investigate before classifying the cause. |
+| Unknown interruption cause | Repeat the corresponding battery and retain all proven findings. |
+
+Apply [WANC-02 precedence](#precedence-and-dependencies) within each attempt. The original incomplete suite stays `INVALID`. Its interruption does not by itself invalidate an independently completed successor. Carry all unresolved failures and affected dependencies. Operational resumption cannot clear them. Resolve a candidate defect through candidate change control or a faulty derivation through a separately qualified [WANC-04 decision](#derived-decisions-and-provenance).
+
+### Population reconstruction and completion
+
+Reconcile exact logical identities and multiplicities across inherited and newly completed runs. Include every applicable obligation once. Distinguish a complete failing run from missing evidence. Recompute [WAN-04 populations](#episode-accounting-and-verdicts) from the individual observations of eligible complete runs, preserving the original grouping dimensions, episode IDs, causes and local limits. Reject overlapping membership, missing proof, selective substitutions, averages of partial percentiles and fabricated durations. Keep [ordinary gates](#criterion-authority) per run. An incomplete population cannot earn acceptance by pooling across configurations or using diagnostic work.
+
+For example, if 634 of 800 ordinary Full runs were finalized and verified, one was interrupted and 165 never started, the successor accounts for 634 sources and executes 166 whole runs. Three proven failures among the 634 still block promotion. Reconcile the separate repair, control and integration obligations independently. For a Full repair population with 70 inherited and 30 new distinct eligible episodes from complete runs, compute nearest-rank P95 at position 95 across all 100 raw durations after checking exercise, recovery and individual limits. No part of an unfinished run contributes to those 70.
+
+Use the [existing seven artifact roles](#immutable-publication-and-promotion). Put parent references, dispositions, expected IDs and dependencies in the new `suite-manifest.json`. Independently verify coverage, source integrity, new completions, prior findings, qualifications, candidate and distribution in `suite-results.json`. Report reused work and its historical cost separately from new processing, verification and consolidation costs. Explain interruptions, unresolved failures and the promotion decision in `suite-summary.md`. Publish the summary before final suite results. Preserve source costs once across chains. Only the supervisor may authorize promotion after the complete applicable set passes. No additional mode, verdict, primary identity, artifact role or numerical limit is introduced.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WANC-05.1 · Plan | Freeze all obligations, source references, dispositions and dependencies before further execution. |
+| WANC-05.2 · Identity | Use a fresh linked acceptance execution and isolated outputs. Preserve every prior attempt and its original outcome. |
+| WANC-05.3 · Atomicity | Reuse only complete verified runs. Restart interrupted runs in full without partial observations or checkpoints. |
+| WANC-05.4 · Failures | Carry functional and statistical failures forward. Prevent favorable replacement and block unresolved divergence. |
+| WANC-05.5 · Compatibility | Revalidate experimental and candidate identity, effective configuration, qualification and evidence dependencies before reuse. |
+| WANC-05.6 · Populations | Reconcile exact membership once and reconstruct eligible aggregates from individual observations under the frozen criteria. |
+| WANC-05.7 · Cause | Prove external interruption independently. Distinguish product and infrastructure failures and repeat the battery for unknown cause. |
+| WANC-05.8 · Supervision | Independently consolidate the complete set, provenance, costs, causes and promotion gates using existing artifact roles. |
+
+### SDK review WANC-05 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Power loss | Verify 634 complete Full runs, restart one interrupted run and schedule 165 pending runs. Reconcile all 800 original IDs. | WANC-05.1, WANC-05.3, WANC-05.8 |
+| 02 · External cancellation | Confirm cancellation independently. Preserve the incomplete attempt as `INVALID` and freeze the remaining work before restart. | WANC-05.1, WANC-05.2, WANC-05.7 |
+| 03 · Worker loss | Reassign work to different workers. Keep only verified complete runs from the lost partition and prevent credit for late duplicates. | WANC-05.1, WANC-05.3, WANC-05.6 |
+| 04 · Operational timeout | Distinguish a proven host cutoff from an SDK deadline violation or crash. Preserve any independent product failure. | WANC-05.4, WANC-05.7 |
+| 05 · Complete run | Verify both series and both final reports, readback and source configuration before referencing the original run. | WANC-05.3, WANC-05.5 |
+| 06 · Partial file | Interrupt the last episode before finalization. Retain diagnostics and replay the whole trace without crediting earlier episodes. | WANC-05.3, WANC-05.6 |
+| 07 · Incomplete publication | Leave both series and summary but no final run result. Require independent detection and full restart of that run. | WANC-05.3, WANC-05.8 |
+| 08 · Missing evidence | Remove a required source after planning. Block consolidation, investigate and require fresh proof under a new plan. | WANC-05.1, WANC-05.5, WANC-05.8 |
+| 09 · Compatible host | Change machine and partition layout. Verify actual dependencies and controlled inputs before accepting equivalent sources. | WANC-05.2, WANC-05.5 |
+| 10 · Incompatible configuration | Attempt to supply another descriptor or runtime for a missing obligation. Reject the substitution. | WANC-05.5, WANC-05.6 |
+| 11 · Changed candidate | Modify functional SDK content. Stop operational resumption and apply WANC-04 dependency rules. | WANC-05.2, WANC-05.5 |
+| 12 · Changed experiment | Modify a frozen schedule or threshold. Require new acceptance and preserve the old experiment. | WANC-05.1, WANC-05.5 |
+| 13 · Prior functional failure | Keep three proven failures among 634 completed runs. Later successful work cannot authorize promotion. | WANC-05.4, WANC-05.8 |
+| 14 · Prior statistical failure | Retain a failed population and block replacement of slow episodes or an unrelated successful retry. | WANC-05.4, WANC-05.6 |
+| 15 · Infrastructure defect | Inject a collector omission and a simulator error separately. Require requalification and repeat all dependent work. | WANC-05.5, WANC-05.7 |
+| 16 · Unknown cause | Present an unexplained process loss. Require the corresponding battery again and preserve independent failures. | WANC-05.4, WANC-05.7 |
+| 17 · Rebuilt population | Combine 70 original and 30 new distinct valid episodes from complete runs. Verify rank 95 from raw data against a single-pass reference. | WANC-05.3, WANC-05.6 |
+| 18 · Duplicate identity | Count the same source through two parents or substitute a repeated episode for another ID. Reject duplicate credit. | WANC-05.2, WANC-05.6 |
+| 19 · Missing episode | Leave one required episode unaccounted for. Block acceptance despite favorable partial timing and valid ordinary runs. | WANC-05.6, WANC-05.8 |
+| 20 · Favorable selection | Offer a divergent successful attempt for a failed obligation. Keep both, investigate and block promotion. | WANC-05.4, WANC-05.6 |
+| 21 · New execution | Keep experiment and candidate stable. Require a new isolated acceptance execution referencing its parent. | WANC-05.1, WANC-05.2 |
+| 22 · Historical integrity | Verify unchanged original artifacts, causes and `INVALID` outcome after a complete successful successor. | WANC-05.2, WANC-05.8 |
+| 23 · Successive interruptions | Trace each inherited run to its original capture through two resumptions. Count each result and its cost once. Reject broken lineage. | WANC-05.1, WANC-05.2, WANC-05.8 |
+| 24 · Partial promotion | Supply only a passing resumed subset or a diagnostic reproduction. Require independent supervisor rejection until every applicable gate passes. | WANC-05.4, WANC-05.8 |

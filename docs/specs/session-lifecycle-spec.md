@@ -250,6 +250,8 @@ For [WANC-03](wan-validation-spec.md#functional-configurations), bind each sessi
 
 Apply [WANC-04 sufficiency checks](wan-validation-spec.md#sufficiency-and-qualification) before reinterpreting transitions. Verify actual sends, exact scope, event order, deadline ties and independent consumer observations. A healthy observer proving a missing callback establishes a functional failure. A collector that missed a suspension before assigning ordinals invalidates the affected proof even with a continuous series. Requalify capture and repeat dependent executions.
 
+[WANC-05 acceptance resumption](wan-validation-spec.md#frozen-resumption-plan) concerns the QA runner. Keep in-game reconnects, pauses and rebinds inside the original session timeline with their accumulated deadlines. Restart an interrupted test run with a clean fixture and replay the prescribed admission and transitions. Preserve proven timeout and callback violations. A worker exit alone cannot establish an external interruption.
+
 A missing baseline triggers `request_keyframe = true` only when the corresponding feature is enabled. Share the D3.7 budgets across both sockets per SDK instance. Measure Lua heap separately from payload.
 
 | Requirement | Implementation boundary and evidence |
