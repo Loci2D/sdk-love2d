@@ -1082,6 +1082,8 @@ Option B, variant B.2 extends ADR 0001. This is SDK-local reconciliation. Keep s
 
 Apply the [PR-06 matrix](#destination-prediction-matrix) to destination movement in every mode. Prediction mode is independent of the transport profile. Scoped profiles retain D4 ACK validation, retirement and history limits even with the old handler. In `LEGACY_UNSCOPED`, preserve R-03 positional correction in all modes without ACK-dependent history. Only the active mode may integrate an interval. Apply RF-01 to selection, replacement and fault isolation.
 
+Under the [WANC-01 scenario and prediction matrix](wan-validation-spec.md#scenario-and-prediction-matrix), verify the default 30 Hz reference and the 60 Hz custom acceleration model independently at every G5 level. The latter uses 120 world units/s (2 units/tick), PRC-01 alignment and PRC-03/PRCC-02 history. Preserve enabled transport repair in every mode. Apply PRCC-01 by actual dependency. A model independent of geometry need not suspend solely for assembly. Legacy handler and disabled modes retain applicable functional and negative controls outside the primary statistical populations.
+
 The existing `loci.set_prediction_handler(fn)` hook mutates the live entity and can read the current world. Copying the entity alone cannot restore other players or map data from an earlier instant. Keep this hook live-only. The new model captures the input environment once and simulates from isolated state. A static obstacle reference is usable only while its original version remains available. Use [RF-01](#rf-01-model-lifecycle) for model selection, changes and errors.
 
 | Requirement | Implementation boundary and evidence |

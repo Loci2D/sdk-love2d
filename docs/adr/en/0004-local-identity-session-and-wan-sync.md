@@ -10,7 +10,7 @@
 
 [ADR-0022](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/adr/en/0022-v07-unified-protocol-multi-room-and-wan-sync.md) and the [B2-01 plan, §§3–4](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-b2-01-authoritative-entity-id-plan.md#3-client-handoff-for-sdk-block-2) define the contract. This proposal assigns SDK responsibilities. It extends [ADR-0001](0001-client-side-prediction-and-snapshot-interpolation.md) for reconciliation and [ADR-0002](0002-netcode-packet-loss-resilience-and-auto-reconnect.md) for timers. It preserves [ADR-0003](0003-uplink-intent-reliability-and-wifi-horizon-calibration.md) for retransmission, stop handling and player availability inside callbacks. Arena integration belongs to Block 3.
 
-> **Review status.** The five decisions D1–D5 are individually approved. Reviews R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03, PRCC-01 through PRCC-02 and WAN-01 through WAN-05 are incorporated. Formal approval of this ADR and the implementation plan is pending. SDK v0.6.9 remains the baseline. The APIs described here are proposed.
+> **Review status.** The five decisions D1–D5 are individually approved. Reviews R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03, PRCC-01 through PRCC-02, WAN-01 through WAN-05 and WANC-01 are incorporated. Formal approval of this ADR and the implementation plan is pending. SDK v0.6.9 remains the baseline. The APIs described here are proposed.
 
 ## How to read this decision
 
@@ -126,7 +126,9 @@ Passing jobs can hide omitted cases or a different package. Use the same [execut
 
 A session can pass functional tests while still exhibiting visible corrections. Suspending prediction during difficult periods can artificially improve error percentiles. Coverage exposes that loss of service, while each game’s scale and physics guide threshold calibration.
 
-Keep the runner, simulator, collector and evaluator independent of Arena. A second generic movement scenario exercises different physics and scale. Games can calibrate their own quality targets while preserving shared functional guarantees.
+[Freeze applicability per obligation](../../specs/wan-validation-spec.md#wanc-01-validation-applicability) before execution. Server v0.7.1 does not echo the capability mask. Verify the transmitted bits and their effects independently so a regression cannot shrink the test population. Exercise all four masks functionally and reserve the primary statistical populations for mask 3. This keeps isolated feature checks without multiplying every workload by four.
+
+Require both the 30 Hz default scenario and the 60 Hz custom model in Smoke, Full and Extended. Calibrate them independently. Separate transport repair from prediction dependencies. Keep the runner, simulator, collector and evaluator independent of Arena so other games can use their own physics and quality targets while preserving shared guarantees.
 
 See [acceptance groups](../../specs/wan-validation-spec.md#d5-wan-acceptance), [evidence integrity](../../specs/wan-validation-spec.md#r-05-evidence-integrity) and [measurement rules](../../specs/wan-validation-spec.md#r-06-measurement-protocol).
 

@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -145,7 +145,7 @@ For example, a residual of six world units at a reference speed of three world u
 
 **Recovery clocks.** Record `t_fault`, `t_detected`, `t_request` (first actual request), `t_link_restored` and `t_recovered` or terminal failure. Report detection and first-request delay relative to the fault, total outage `t_recovered − t_fault` and primary recovery time `t_recovered − t_link_restored`. For isolated loss use the scheduled drop as restoration. Natural recovery may have no request. Preserve that absence. Stop timing only on a usable atomic world for keyframes or complete expected geometry for obstacles. In both Full and Extended require keyframe P95 ≤ 1 s and geometry P95 ≤ 1.5 s. Smoke P95 is diagnostic. Apply [WAN-04 episode accounting](#episode-accounting-and-verdicts) and the [eight recovery instants](#episode-clocks-and-completion). Keep D3's 5 s and six sends from each repair's own start across restoration. Record persistent outage as a separate bounded-failure test. Distinguish infrastructure failure from failed recovery.
 
-**Execution matrix.** Smoke and full each require all four combinations of Lua 5.1 and LuaJIT with `.proto` and `.pb`. Extended requires Lua 5.1 with `.proto` and LuaJIT with `.pb` at minimum for calibration and release, plus other combinations affected by changes to loaders or runtimes. Full is mandatory before implementation merge. Main totals multiply five profiles by G5 runs and required configurations. Budget separately for recovery, compatibility, saturation, additional scenarios and D5.5 real UDP runs. The repair minima below apply separately to each [WAN-04 explicit repair population](#episode-populations). Budget directed controls separately. The ordinary sample minima below apply to the SDK reference scenario. Apply [WAN-03 feasibility and calibration](#feasibility-before-acceptance) to every scenario.
+**Execution matrix.** Smoke and full each require all four combinations of Lua 5.1 and LuaJIT with `.proto` and `.pb`. Extended requires Lua 5.1 with `.proto` and LuaJIT with `.pb` at minimum for calibration and release, plus other combinations affected by changes to loaders or runtimes. Full is mandatory before implementation merge. The table below gives ordinary totals per scenario across five profiles and the required configurations. Run both [WANC-01 scenarios](#scenario-and-prediction-matrix) independently at every level. Budget separately for recovery, compatibility, saturation, additional scenarios and D5.5 real UDP runs. The repair minima below apply separately to each [WAN-04 explicit repair population](#episode-populations). Budget directed controls separately. The ordinary sample minima below apply to the SDK reference scenario. Apply [WAN-03 feasibility and calibration](#feasibility-before-acceptance) to every scenario.
 
 | Suite | Measured time after warm-up | Nominal ticks at 30 Hz | Minimum ordinary samples per run | Minimum episodes per repair type and applicable profile/configuration | Main runs / simulated time |
 |---|---:|---:|---:|---|---|
@@ -797,7 +797,7 @@ Include all additional Extended combinations affected by changes to loaders, run
 
 ### Frozen suite manifest
 
-The supervisor derives the required set from the approved stage, suite and configuration before discovery or execution. Freeze a complete manifest and assign each obligation a stable identity. Map contract cases to evidence explicitly. One execution can demonstrate multiple cases, but each required run, episode and control must be accounted for individually. Declare conditional cases and resolved exclusions with reasons. A missing test or unavailable dependency cannot narrow the manifest.
+The supervisor derives the required set from the approved stage, suite and configuration before discovery or execution. Freeze a complete manifest and assign each obligation a stable identity. Map contract cases to evidence explicitly. One execution can demonstrate multiple cases, but each required run, episode and control must be accounted for individually. Declare conditional cases and resolved exclusions with reasons. Freeze [WANC-01 classes](#obligation-classes), requested masks, expected features and model dependencies before observing the candidate. A missing test or unavailable dependency cannot narrow the manifest.
 
 | Manifest group | Required inputs and checks |
 |---|---|
@@ -884,7 +884,7 @@ Measure simulated duration, SDK processing, capture and I/O, external evaluation
 | Full | 400 | 800 min | 4,000 | 26.67× |
 | Extended minimum | 500 | 2,500 min | 5,000 | 27.78× |
 
-These are planning estimates for one scenario at the minimum runtime matrix, including two repair types. The acceleration column excludes repair and other additional work. Applying the entire same matrix to two scenarios would total 1,920 ordinary runs, 111 simulated hours and 18,240 primary episodes across all three levels. Freeze actual scenario coverage explicitly. Budget additional controls, qualification, compatibility, saturation, integration and packaging separately. The estimates do not establish measured CI capacity.
+These are planning estimates for one scenario at the minimum runtime matrix, including two repair types. The acceleration column excludes repair and other additional work. The [WANC-01 primary budget](#primary-workload-budget) requires both scenarios with mask 3 at all three levels. Freeze any expansion explicitly. Budget additional controls, qualification, compatibility, saturation, integration and packaging separately. The estimates do not establish measured CI capacity.
 
 | Requirement | Implementation boundary and evidence |
 |---|---|
@@ -925,3 +925,159 @@ These are planning estimates for one scenario at the minimum runtime matrix, inc
 | 22 · Extended impact | Exercise a loader change affecting additional combinations. Reject a minimum-only matrix when expansion is required. | WAN-05.2, WAN-05.4 |
 | 23 · Diagnostic overrun | Exceed a time target with complete evidence. Contrast an external timeout that truncates a required population. | WAN-05.7, WAN-05.8 |
 | 24 · Local and CI parity | Run the same manifest through both entry points. Compare identities, outcomes and evidence with separate execution provenance and costs. | WAN-05.1, WAN-05.5, WAN-05.8 |
+
+## WANC-01 Validation applicability
+
+**B.2, five obligation classes (alternative 2), mask policy 2, both scenarios at all three levels (alternative 3), model policy B and independent authority B.** Freeze applicability per obligation in the [WAN-05 manifest](#frozen-suite-manifest). Keep connection profile, feature bits, prediction mode, geometry dependency, workload and network profile as separate dimensions. The candidate cannot remove an obligation by omitting a capability. Keep selection internal to QA and the SDK.
+
+### Obligation classes
+
+| Class | Required interpretation |
+|---|---|
+| `REQUIRED_STATISTICAL` | Execute the complete applicable population, validate its evidence, enforce individual contracts and apply the frozen statistical criteria. |
+| `REQUIRED_FUNCTIONAL` | Prove the intended behavior with a directed case, including its preconditions and observable effect. |
+| `REQUIRED_NEGATIVE` | Establish the opportunity for prohibited behavior and independently verify its absence. |
+| `DIAGNOSTIC` | Collect and report the specified measurement without imposing a quality threshold. Preserve mandatory invariants. |
+| `NOT_APPLICABLE` | Record a structural reason before execution for this criterion alone. Never use this class as a verdict. |
+
+For example, mask 1 excludes the keyframe repair P95, requires a negative check for explicit keyframe requests and requires a positive geometry repair control. The absence of a population cannot discharge its associated controls. Only `PASS`, `FAIL` and `INVALID` are verdicts.
+
+### Capability evidence
+
+Freeze the required session profile, mask, behaviors, model, geometry dependencies, positive and negative controls, populations and justified exclusions. Compare the candidate configuration with the independently decoded [JoinIntent](https://github.com/Loci2D/loci2d/blob/v0.7.1/proto/game_packets.proto#L12-L18) at actual handoff. Retain sanitized scope, request sequence, attempt, confirmed room, epoch, identity and observed effects for admission, resume, replacement and rebind. Recheck capabilities at each successful transition, including a deliberate mask change. Do not infer one binding's features from another.
+
+The [v0.7.1 response](https://github.com/Loci2D/loci2d/blob/v0.7.1/proto/game_packets.proto#L172-L179) does not echo the mask. The [server stores the client's bits](https://github.com/Loci2D/loci2d/blob/v0.7.1/src/world/instance.rs#L1080-L1115) on successful admission. Use independent peer state in controlled tests. For published UDP use observed wire behavior under proven conditions. Establish an acknowledged baseline before requiring an applicable delta, sufficient payload before testing fragmentation and a known nonempty revision before testing a geometry push. A full snapshot without a usable baseline is valid even with deltas enabled. Record missing proof explicitly. Never fabricate a negotiated value from silence.
+
+The [two bits](https://github.com/Loci2D/loci2d/blob/v0.7.1/src/network/packets.rs#L7-L13) are independent. This matrix describes a successful scoped v0.7.1 session. A feature marked enabled is exercised when its preconditions hold. A disabled feature requires a negative SDK control.
+
+| Feature or obligation | Mask 0 | Mask 1 | Mask 2 | Mask 3 |
+|---|---|---|---|---|
+| Authoritative ID, room and epoch | Yes | Yes | Yes | Yes |
+| Movement ACK and correlated Pong | Yes | Yes | Yes | Yes |
+| Full world state | Yes | Yes | Yes | Yes |
+| Obstacles included in state when present | Yes | No | Yes | No |
+| Versioned geometry and missing-chunk requests | No | Yes | No | Yes |
+| State deltas and fragmentation when needed | No | No | Yes | Yes |
+| Snapshot ACK for baseline and explicit keyframe request | No | No | Yes | Yes |
+
+Apply [R-03](session-lifecycle-spec.md#r-03-compatibility-profiles) and SL-05 separately. A modern strict control can use mask 0. Legacy calls initially use mask 0, retain a positive authoritative ID when present and keep scoped movement ACK and Pong where supported. Unscoped legacy has no ACK-driven replay obligation and no required Pong. Preserve explicit unavailability in telemetry. Use modern descriptors for the SDK and historical wire fixtures only for peers.
+
+### Execution by mask
+
+| Obligation | Mask 0 | Mask 1 | Mask 2 | Mask 3 |
+|---|---|---|---|---|
+| Admission, identity, movement ACK and Pong on v0.7.1 | Functional | Functional | Functional | Functional |
+| Explicit baseline repair | Negative | Negative | Functional | Statistical |
+| Explicit geometry repair | Negative | Functional | Negative | Statistical |
+| State fragmentation | Negative | Negative | Functional | Functional |
+| Geometry compatibility | Functional | Functional | Functional | Functional |
+| Saturation and resource limits | Functional | Functional | Functional | Functional |
+| Reconciliation and time coverage in eligible models | Functional | Functional | Functional | Statistical |
+| Full applicable G3 and G4 populations | Inapplicable | Inapplicable | Inapplicable | Statistical |
+| Real UDP | Required | Required directed | Required directed | Required |
+
+Use the corresponding required classes above. Primary statistical coverage includes functional obligations. Preserve G1 and all mandatory recovery, resource and evidence checks under Stress, with diagnostic visual quality and time coverage. Keep mask 3 as the primary statistical configuration for both models. Only enable it after both receive and repair paths work. Directed controls cannot replace primary observations or inflate their denominators.
+
+| Network profile for masks 0, 1 and 2 | Directed coverage |
+|---|---|
+| LAN | Nominal behavior and absence of prohibited actions |
+| Light | Specific relevant cases declared before execution |
+| Nominal | WAN interoperability and applicable recovery |
+| Adverse | Controlled loss, reordering, fragmentation and relevant repairs |
+| Stress | Invariants, saturation and bounded failure |
+
+Use [WAN-02](#frozen-directional-schedules) to provoke the required condition deliberately. Include single-room and RoomManager integration per the delivery plan. Preserve the targeted UDP cases for isolated bits. Evidence of a mask-specific regression can justify a separate statistical population after calibration, approval and a new freeze. Never dilute a failed group with extra runs.
+
+### Scenario and prediction matrix
+
+Run both generic scenarios independently in Smoke, Full and Extended with the required [runtime and descriptor combinations](#validation-stages-and-promotion-matrix). Use controlled peers for scenario-specific rates and forces. Preserve the real v0.7.1 integration obligations and record actual server settings. Keep focused PRC-01 cadence and phase sweeps separate from the main workload rates.
+
+| Scenario | Simulation and reference speed | Required behavior |
+|---|---|---|
+| A · SDK reference | 30 Hz, 3 world units/tick (90 units/s) | Default directional kinematics, starts, turns, stops, static obstacles and controlled revisions |
+| B · GEN7 | Initially 60 Hz, 120 world units/s (2 units/tick) | PR-04 custom acceleration and deceleration, static obstacles, controlled revisions, PRC-01 alignment and historical context under PRC-03 and PRCC-02 |
+
+Use the same evaluator and link for both without Arena. Check feasibility, calibrate and freeze B's independent physical thresholds, sample minima, coverage floors and replication schedule under [WAN-03](#feasibility-before-acceptance). Keep A's approved reference values. Preserve WAN-04 repair minima for both. Do not pool across models, rates, scales or configurations. Future games can supply their own scenarios without joining the mandatory SDK populations.
+
+| Domain | Default | Compatible custom model | Legacy handler | Disabled prediction |
+|---|---|---|---|---|
+| Session, transport and available RTT | Required | Required | Required | Required |
+| Applicable movement ACK and send history | Required | Required | Required | Required |
+| Enabled baseline and geometry repair | Required | Required | Required | Required |
+| Physical interval replay | Per contract | Per contract | Prohibited | Prohibited |
+| Principal G3 and prediction coverage | Scenario A | Scenario B | Inapplicable | Inapplicable |
+| Prohibited speculative behavior | Per contract | Per contract | No replay of handler or substitute physics | No integration or replay |
+
+Retain [R-07 mode rules](prediction-reconciliation-spec.md#r-07-prediction-modes) and scope restrictions. Test non-primary modes functionally without multiplying the main populations. Transport geometry synchronization remains mandatory when enabled. A model with no geometric dependency may continue if all other conditions permit. For dependent motion apply PRCC-01, count unavailable time and check publication separately from assembly. Unexpected disabling of required prediction is a defect.
+
+### Applicability decisions
+
+| Observation | Treatment |
+|---|---|
+| Required mask 3 exercised correctly | Evaluate all assigned criteria. |
+| SDK sends 0 when configured and required to send 3 | `FAIL`. Preserve the original obligations. |
+| Runner supplies the wrong configuration | `INVALID`. |
+| SDK advertises support but mishandles proven traffic | `FAIL`. |
+| SDK requests a prohibited repair | `FAIL`. |
+| Fixture cannot induce the required condition | `INVALID` for the affected proof. |
+| Isolated full state without an applicable delta baseline | No defect inferred. Check the separate directed delta case. |
+| Deliberately disabled prediction | Apply the required functional and negative checks. |
+| Required prediction stays disabled due to an SDK defect | `FAIL`. |
+| Predeclared structural exclusion | `NOT_APPLICABLE` for that criterion only. |
+| Retrospective exclusion | `INVALID`. Retain any observed defect. |
+| Insufficient evidence for a mandatory obligation | `INVALID`. |
+
+Apply WAN-01 integrity precedence. Distinguish a proven missed obligation with intact observation from a broken observer. Record the independent evidence, exercised behavior and cause in the existing artifacts. Never accept a reduced manifest inferred from the candidate.
+
+### Primary workload budget
+
+Use the five G2 profiles, both scenarios, mask 3, two explicit repairs and the minimum WAN-05 runtime matrix. Count ordinary runs as scenarios × profiles × configurations × seeds. Count primary episodes as scenarios × profiles × configurations × repair types × WAN-04 minimum. Budget additional affected Extended combinations separately.
+
+| Suite | Ordinary runs | Simulated minutes | Primary episodes | Diagnostic elapsed target | Ordinary acceleration needed |
+|---|---:|---:|---:|---:|---:|
+| Smoke | 120 | 60 | 240 | 5 min | 12× |
+| Full | 800 | 1,600 | 8,000 | 30 min | 53.33× |
+| Extended minimum | 1,000 | 5,000 | 10,000 | 90 min | 55.56× |
+| Total | 1,920 | 6,660 | 18,240 | — | — |
+
+The 111 simulated hours cover ordinary runs only. Repeating every mask statistically for both models would cost 7,680 ordinary runs, 444 simulated hours and 36,480 applicable episodes. The selected matrix reduces ordinary work by 75% and primary episodes by 50% before directed controls. Report ordinary, functional, recovery, UDP, packaging and evidence-processing cost separately. The acceleration estimates assume the ordinary runs alone consume the elapsed target. Benchmark before treating cost as a limit.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WANC-01.1 · Authority | Freeze the class and applicability of every obligation in the manifest independently of observed candidate behavior. |
+| WANC-01.2 · Capabilities | Correlate required, configured, transmitted and independently demonstrated features without assuming a response echo. |
+| WANC-01.3 · Negative controls | Exercise prohibited paths deliberately even when the corresponding statistical population is inapplicable. |
+| WANC-01.4 · Domains | Classify identity, transport, prediction and geometry dependency independently. Keep scope and mode restrictions. |
+| WANC-01.5 · Generality | Require both full generic workloads at all three levels with separate calibration, evidence and verdicts. |
+| WANC-01.6 · Interoperability | Exercise all four masks, directed UDP, session transitions, rebind and capability changes. |
+| WANC-01.7 · Expansion | Preserve the primary mask 3 populations. Add statistical coverage only with supporting evidence, calibration and prior freeze. |
+| WANC-01.8 · Cost | Reconcile expected populations and record actual cost by work category without silently narrowing obligations. |
+
+### SDK review WANC-01 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Mask 0 | Verify full states with embedded obstacles, scoped identity, movement ACK and Pong without optional repairs. | WANC-01.2, WANC-01.6 |
+| 02 · Mask 1 | Prove separate versioned geometry and directed missing-chunk repair while retaining full state. | WANC-01.2, WANC-01.6 |
+| 03 · Mask 2 | Establish an acknowledged baseline, deltas and required fragmentation with embedded obstacles. Exercise explicit baseline repair. | WANC-01.2, WANC-01.6 |
+| 04 · Mask 3 | Exercise both capabilities and independent repair populations. Recheck scope and masks after controlled rebind. | WANC-01.2, WANC-01.6, WANC-01.7 |
+| 05 · Forbidden keyframe request | Provoke stalled progress with masks 0 and 1. Observe full-state handling and no explicit request. | WANC-01.3 |
+| 06 · Forbidden chunk request | Exercise masks 0 and 2 with geometry changes. Reject inappropriate chunk requests. | WANC-01.3 |
+| 07 · No usable baseline | Accept a valid full snapshot despite delta support. Separately prove the delta path when eligible. | WANC-01.2, WANC-01.3 |
+| 08 · Incorrect advertisement | Compare a wrong encoded mask with the frozen intent. Distinguish SDK error from incorrect runner inputs. | WANC-01.1, WANC-01.2 |
+| 09 · Strict mask 0 | Prove authoritative identity and scoped traffic independently of compression. | WANC-01.4, WANC-01.6 |
+| 10 · Legacy with positive ID | Exercise v0.7.1 legacy entry at mask 0. Honor the authoritative ID despite a namesake. | WANC-01.4, WANC-01.6 |
+| 11 · Scoped name | Verify the permitted legacy name binding, epoch filtering, movement ACK and Pong. | WANC-01.4 |
+| 12 · Unscoped legacy | Preserve unavailable metrics and positional correction. Require no scoped ACK or Pong. | WANC-01.3, WANC-01.4 |
+| 13 · Default model | Verify eligible replay and the primary A measurements independently of transport controls. | WANC-01.4, WANC-01.5 |
+| 14 · Custom model | Validate acceleration, deceleration, alignment, historical context and independent B measurements. | WANC-01.4, WANC-01.5 |
+| 15 · Legacy handler | Verify normal handler use without historical callback replay or default substitution. Retain applicable send history. | WANC-01.3, WANC-01.4 |
+| 16 · Disabled prediction | Verify no speculative integration. Exercise enabled transport repairs and distinguish unexpected disabling. | WANC-01.3, WANC-01.4 |
+| 17 · Reference rate | Run A at 30 Hz and 3 units/tick with its own minima and quality criteria. | WANC-01.5 |
+| 18 · Alternate rate | Run B at 60 Hz and 120 units/s. Verify 2 units/tick, independent thresholds and all three levels. | WANC-01.5 |
+| 19 · Geometry-independent motion | Repair versioned geometry while independently eligible motion continues without a fabricated restoration. | WANC-01.4 |
+| 20 · Geometry-dependent motion | Block incompatible publication and track geometry repair and later prediction restoration separately. | WANC-01.4 |
+| 21 · Candidate omission | Remove an expected feature from actual traffic. Preserve the obligation and fail a proven SDK omission. | WANC-01.1, WANC-01.2 |
+| 22 · Late exclusion | Attempt to relabel a failed obligation after execution. Reject the changed population and retain the finding. | WANC-01.1, WANC-01.7 |
+| 23 · Missing population | Omit one mandatory group. Detect the deficit without substitution from controls or another scenario. Check an approved expansion separately. | WANC-01.5, WANC-01.7 |
+| 24 · Independent reconciliation | Recompute counts and costs from frozen obligations. Separate primary and directed work and verify required UDP evidence. | WANC-01.6, WANC-01.8 |

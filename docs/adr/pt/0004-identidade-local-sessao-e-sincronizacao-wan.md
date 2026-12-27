@@ -10,7 +10,7 @@ A [v0.7.1 do servidor](https://github.com/Loci2D/loci2d/releases/tag/v0.7.1) for
 
 A [ADR-0022](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/adr/pt/0022-protocolo-unificado-v07-multi-sala-e-sincronizacao-wan.md) e o [plano B2-01, §§3–4](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-b2-01-authoritative-entity-id-plan.md#3-client-handoff-for-sdk-block-2) fixam o contrato. Esta proposta organiza as responsabilidades do SDK. Estende a [ADR-0001](0001-predicao-no-cliente-e-interpolacao-de-snapshots.md) na reconciliação e a [ADR-0002](0002-resiliencia-a-perda-de-pacotes-e-reconexao-automatica.md) nos temporizadores. Preserva a [ADR-0003](0003-confiabilidade-uplink-e-calibracao-horizonte-wifi.md) para retransmissão, parada e disponibilidade do jogador no callback. A integração do Arena pertence ao Bloco 3.
 
-> **Estado da revisão.** As cinco decisões D1–D5 foram aprovadas individualmente. As revisões de R-01 a R-08, de RF-01 a RF-02, de SL-01 a SL-05, de SLC-01 a SLC-03, de PR-01 a PR-06, de PRC-01 a PRC-03, de PRCC-01 a PRCC-02 e de WAN-01 a WAN-05 foram incorporadas. A aprovação formal desta ADR e do plano de implementação está pendente. A referência continua sendo o SDK v0.6.9. As APIs descritas aqui são propostas.
+> **Estado da revisão.** As cinco decisões D1–D5 foram aprovadas individualmente. As revisões de R-01 a R-08, de RF-01 a RF-02, de SL-01 a SL-05, de SLC-01 a SLC-03, de PR-01 a PR-06, de PRC-01 a PRC-03, de PRCC-01 a PRCC-02, de WAN-01 a WAN-05 e WANC-01 foram incorporadas. A aprovação formal desta ADR e do plano de implementação está pendente. A referência continua sendo o SDK v0.6.9. As APIs descritas aqui são propostas.
 
 ## Como ler esta decisão
 
@@ -126,7 +126,9 @@ Jobs aprovados podem ocultar casos omitidos ou um pacote diferente. Aplicar as m
 
 Uma sessão pode passar nos testes funcionais e ainda apresentar correções perceptíveis. Suspender a predição nos trechos difíceis pode melhorar artificialmente os percentis de erro. A cobertura revela essa perda de serviço, e a escala e a física de cada jogo orientam a calibração dos limites.
 
-Manter executor, simulador, coletor e avaliador independentes do Arena. Um segundo cenário genérico de movimento exercita outra física e escala. Cada jogo pode calibrar suas metas de qualidade preservando as garantias funcionais comuns.
+[Definir e congelar a aplicabilidade de cada obrigação](../../specs/wan-validation-spec.md#wanc-01-validation-applicability) antes da execução. A v0.7.1 do servidor não devolve a máscara de capacidades. Verificar os bits enviados e seus efeitos de forma independente para impedir que uma regressão reduza a população de testes. Exercitar as quatro máscaras funcionalmente e reservar as populações estatísticas principais para a máscara 3. Isso preserva os testes de cada funcionalidade isolada sem quadruplicar todas as cargas.
+
+Exigir o cenário padrão de 30 Hz e o modelo customizado de 60 Hz em Smoke, Full e Extended. Calibrar os dois de forma independente. Separar o reparo do transporte das dependências da predição. Manter executor, simulador, coletor e avaliador independentes do Arena para que outros jogos possam usar sua própria física e suas metas de qualidade preservando as garantias comuns.
 
 Consultar [grupos de aceite](../../specs/wan-validation-spec.md#d5-wan-acceptance), [integridade das evidências](../../specs/wan-validation-spec.md#r-05-evidence-integrity) e [regras de medição](../../specs/wan-validation-spec.md#r-06-measurement-protocol).
 

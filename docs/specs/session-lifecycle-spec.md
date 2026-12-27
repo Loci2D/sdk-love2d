@@ -785,6 +785,8 @@ Option B and policy B.2 keep D1's public API and separate identity, transport sc
 
 Use the same [SL-05 modern descriptor](#sl-05-movement-ack-normalization) for all three profiles. Frozen historical schemas in R-03.8 are QA fixtures for generating or checking peer traffic. Apply [SL-01](#watchdog-eligibility) within the pinned profile. Both scoped profiles support correlated Pongs even at mask zero. For `LEGACY_UNSCOPED` use new full states and only provably correlated responses. Missing scope supplies no proof of novelty. Never require Pong for this profile.
 
+Follow [WANC-01 capability evidence](wan-validation-spec.md#capability-evidence) at each admission, resume and rebind. Record required and configured masks, independently observe the transmitted bits and verify scoped effects. Server v0.7.1 does not echo a negotiated mask. Bit 0 controls versioned obstacles and bit 1 controls deltas and fragmentation. Keep mask 0 scoped when the validated envelope proves scope. Test forbidden requests separately from the [statistical matrix](wan-validation-spec.md#execution-by-mask).
+
 The table applies only to correlated `joined` and `resumed` successes. First validate peer, operation, sequence, category, nonempty token and agreement between envelopes. Match the explicit room on scoped success. An unscoped response can never satisfy an explicit room, an invite or continuity requiring known scope. Keep rejection rules separate.
 
 | Reference and explicit legacy case | Private profile | Ownership | Movement and telemetry |
