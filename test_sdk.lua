@@ -945,6 +945,8 @@ do
     assert(diff_ent.properties.team == nil, "removed key must be cleared from entity.properties")
 
     -- Integration test via loci._handle_world_state and loci.on_property_changed
+    loci._mock_time = 620.0
+    admit(10)
     local saved = {
         entities = loci.entities,
         entities_cache = loci._entities_list_cache,

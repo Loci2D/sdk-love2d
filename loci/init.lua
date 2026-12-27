@@ -147,6 +147,7 @@ function loci.set_server_tick_rate(rate)
     local r = tonumber(rate)
     if r and r > 0 and r < math.huge then
         loci.server_tick_rate = r
+        if loci._active then loci._active.explicit_rate = true end
     end
 end
 
@@ -637,13 +638,27 @@ function loci._handle_world_state(state, ack, received, processed)
         -- Auto-detect server tick rate if published in globals
         local pub_rate = tonumber(loci.globals["tick_rate"] or loci.globals["server_tick_rate"])
         if pub_rate and pub_rate > 0 and pub_rate < math.huge then
-            loci.server_tick_rate = pub_rate
+            loci.set_server_tick_rate(pub_rate)
         end
     end
 
-    -- v0.7.1 timestamps truncate every tick to integer milliseconds.
+    -- Preserve rate discovery for callers without a configured rate. Never
+    -- replace a compatible nominal rate with its rounded millisecond inverse.
+    if not a.explicit_rate and tick and timestamp and timestamp ~= 0
+        and loci._last_state_tick and loci._last_state_timestamp then
+        local ticks = ids.delta(tick,loci._last_state_tick)
+        local ms = ids.delta(timestamp,loci._last_state_timestamp)
+        if ticks and ticks > 0 and ms and ms > 0 then
+            local period = 1000/loci.server_tick_rate
+            local measured = ms/ticks
+            if measured < math.floor(period) or measured > math.ceil(period) then
+                local rate = math.floor(1000/measured + .5)
+                if rate >= 10 and rate <= 240 then loci.server_tick_rate = rate end
+            end
+        end
+    end
     if tick then loci._last_state_tick = tick end
-    if timestamp then loci._last_state_timestamp = timestamp end
+    loci._last_state_timestamp = timestamp ~= 0 and timestamp or nil
 
     -- Match state synchronization
     if tick or state.match_state ~= nil then

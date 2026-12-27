@@ -161,6 +161,7 @@ local function capture(ctx, options, resume)
     ctx._ordinal = (ctx._ordinal or 0)+1
     return {
         ordinal=ctx._ordinal,host = host, port = port, name = name, path = path, rate = rate,
+        explicit_rate = options.tick_rate ~= nil,
         -- Internal selection, captured once for all retries. Legacy never opts in.
         mask = policy == "legacy" and 0 or (ctx._capabilities or 3),
         room = room, epoch = 0, invite = invite or "", token = token, policy = policy,
@@ -263,7 +264,7 @@ local function promote(ctx, b, response, profile, now)
             unarmed = b.operation == exceptional or (continuity and known and known.movement.unarmed),
         },
         last_error = same and known.last_error or nil,
-        state = "AWAITING_STATE", operation = b.operation, profile = profile,
+        state = "AWAITING_STATE", operation = b.operation, profile = profile, explicit_rate = b.explicit_rate,
         host = b.host, port = b.port, name = b.name, path = b.path, token = token,
         room = room, epoch = epoch, id = id,
         mask = b.mask, versioned = b.mask % 2 == 1, delta = b.mask >= 2,
@@ -341,6 +342,7 @@ local function recover(ctx, a, purpose, now)
         compatibility = a.profile == "SCOPED_ID" and "strict" or "legacy",
     }, true)
     b.incident = a.incident
+    b.explicit_rate = a.explicit_rate
     b.started, b.operation, b.codec, b.mask = now, purpose, a.codec, a.mask
     if purpose == exceptional then
         b.udp = transport.create_udp(b.host, b.port)
