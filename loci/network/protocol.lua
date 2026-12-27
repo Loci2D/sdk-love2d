@@ -1,6 +1,7 @@
 -- Wire boundary. Every request has a distinct sequence, but only a successful
 -- handoff can create a response correlation. Responses never measure RTT.
-local prefix = (...):match("^(.-)network%.protocol$")
+local modname = ... or "loci.network.protocol"
+local prefix = modname:match("^(.-)network%.protocol$") or "loci."
 local ids = require(prefix .. "uint64")
 local contract = require(prefix .. "network.contract")
 local protocol = {}
@@ -80,6 +81,7 @@ function protocol.decode_server_packet(codec, data)
     if packet.world_state then
         local world = packet.world_state
         if world.is_delta or (packet.sequence_id or 0) ~= (world.tick or 0) then return end
+        world.tick = world.tick or 0
         return packet
     end
     if packet.world_state_fragment or (packet.ack_movement_sequence_id or 0) ~= 0 then return end

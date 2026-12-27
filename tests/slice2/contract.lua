@@ -472,3 +472,89 @@ assert(#restored == 5 and not loci._active and loci._candidate and live == 1)
 loci.disconnect()
 assert(live == 0 and opened == closed)
 print("PASS K1 K3 K4 explicit zero, adjacent correlations and reentrant restoration")
+
+-- Review regressions: P1-01 disappearance cleanup, P1-02 no_default_values
+-- tick 0 / obstacle id 0, P1-03 malformed snapshot stats isolation, P2-01
+-- explicit empty session_token, P2-02 loadfile fallback, P2-03 SCOPED_NAME transfer.
+loci.on_reconnected = restored_player
+loci.netcode.simulate_latency = 0
+loci.netcode.simulate_jitter = 0
+loci.netcode.simulate_packet_loss = 0
+
+-- P1-01: player disappearance clears movement state and queued gameplay.
+a = accept(start(), 7, 1, big, secret)
+apply(a, 1, {player(big)})
+assert(loci.get_my_entity().id == big)
+loci.netcode.simulate_latency = 0.2
+loci.send_move(1, 0)
+assert(loci._active_move_dx == 1 and #a.outbound == 1)
+apply(a, 2, {player(other)})
+assert(not loci.get_my_entity() and loci._active_move_dx == 0 and loci._active_move_dy == 0)
+assert(loci._stop_redundancy_remaining == 0 and loci._was_incapacitated_with_move == false)
+assert(#a.outbound == 0)
+local wire_before_reappear = #wire
+apply(a, 3, {player(big)})
+advance(0.25)
+for i = wire_before_reappear + 1, #wire do
+    assert(not wire[i].packet.intent.move, "stale move leaked after disappearance")
+end
+loci.netcode.simulate_latency = 0
+loci.disconnect()
+
+-- P1-02: no_default_values preserves tick 0 stale guard and obstacle id 0.
+local ok_nd, nd_codec = schema.prepare("lib", "strict", "no_default_values")
+assert(ok_nd)
+b = start()
+b.codec = nd_codec
+a = accept(b, 1, 1, big, secret)
+apply(a, 30, {player(big)})
+local stale_zero = world(a, 0, {{id=big, name="Twin", entity_type="PLAYER",
+    properties={{key="hp", value="10"}}}})
+deliver(a, stale_zero)
+assert(loci.entities[big].hp == 83 and loci._last_state_tick == 30)
+local with_zero_obs = world(a, 31, {player(big)})
+with_zero_obs.world_state.obstacles = {{id=0, blueprint="zero_wall"}}
+deliver(a, with_zero_obs)
+assert(loci.obstacles[0] and loci.obstacles[0].blueprint == "zero_wall" and loci._last_state_tick == 31)
+
+-- P1-03: malformed snapshots do not pollute network_stats.
+local last_stat_tick = loci.network_stats.last_server_tick
+local total_stat_pkts = loci.network_stats.total_packets_received
+apply(a, 99, {player(big), player(big)})
+local dup_obs = world(a, 100, {player(big)})
+dup_obs.world_state.obstacles = {{id=5, blueprint="a"}, {id=5, blueprint="b"}}
+deliver(a, dup_obs)
+assert(loci.network_stats.last_server_tick == last_stat_tick)
+assert(loci.network_stats.total_packets_received == total_stat_pkts)
+assert(loci._last_state_tick == 31)
+
+-- P2-01: explicit empty session_token="" is never replaced by active or staged token.
+assert(loci.resume("local", 1000, "Twin", ""))
+assert(loci._candidate.token == "" and loci._candidate.operation == "initial" and loci._candidate.udp ~= a.udp)
+loci.disconnect()
+loci.set_session_token("staged")
+assert(loci.connect_with(options({session_token = ""})))
+assert(loci._candidate.token == "" and loci._candidate.operation == "initial")
+loci.set_session_token(nil)
+loci.disconnect()
+
+-- P2-03: cross-socket SCOPED_NAME transfer sends no spurious DisconnectIntent.
+a = accept(start({host="127.0.0.1", compatibility="legacy"}), 7, 9, 0, secret)
+assert(a.profile == "SCOPED_NAME")
+apply(a, 1, {player(4)})
+assert(a.id == 4)
+local before_transfer = #wire
+b = start({host="localhost", room_id=7, session_token=secret, compatibility="legacy"})
+accept(b, 7, 11, 0, secret, "resumed")
+for i = before_transfer + 1, #wire do
+    assert(not wire[i].packet.intent.disconnect, "spurious disconnect on SCOPED_NAME transfer")
+end
+loci.disconnect()
+
+-- P2-02: network modules load cleanly via loadfile without modname.
+for _, path in ipairs({"loci/network/session.lua", "loci/network/protocol.lua", "loci/network/transport.lua"}) do
+    assert(loadfile(path))()
+end
+
+assert(live == 0 and opened == closed)
+print("PASS Slice 2 review regressions (P1-01..P1-03, P2-01..P2-03)")

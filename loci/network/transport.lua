@@ -1,6 +1,7 @@
 -- One connected UDP peer per socket. A borrowed socket is polled only once.
 local socket = require("socket")
-local prefix = (...):match("^(.-)network%.transport$")
+local modname = ... or "loci.network.transport"
+local prefix = modname:match("^(.-)network%.transport$") or "loci."
 local protocol = require(prefix .. "network.protocol")
 local transport = {}
 

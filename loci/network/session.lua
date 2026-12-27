@@ -1,6 +1,7 @@
 -- D1/D2. The table identity of each operation is its local generation.
 -- Only the active binding owns a materialized world in the public facade.
-local prefix = (...):match("^(.-)network%.session$")
+local modname = ... or "loci.network.session"
+local prefix = modname:match("^(.-)network%.session$") or "loci."
 local ids = require(prefix .. "uint64")
 local schema = require(prefix .. "network.schema")
 local protocol = require(prefix .. "network.protocol")
@@ -96,7 +97,7 @@ local function capture(ctx, options, resume)
     if rate == nil then rate = ctx.server_tick_rate end
     rate = tonumber(rate)
     if not rate or not (rate > 0 and rate < math.huge) then return end
-    if not nonempty(token) then
+    if token == nil then
         token = ctx._staged_token or (resume and target and a.token) or ""
     end
     local known = target and a.token == token and a or nil
@@ -198,7 +199,9 @@ local function promote(ctx, b, response, profile)
     ctx._last_packet_received_time = ctx._now()
     ctx._last_heartbeat_time = ctx._last_packet_received_time
     if old and old.udp ~= a.udp then
-        local transferred = continuity and old.token == token and old.room == a.room and old.id == id
+        local transferred = continuity and old.profile == profile
+            and old.token == token and old.room == a.room
+            and (not id or not old.id or old.id == id)
         if not transferred then disconnect(ctx, old, "replaced") end
         release(ctx, old)
     end

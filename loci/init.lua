@@ -366,6 +366,22 @@ local function sorted_ids(map)
     return keys
 end
 
+local function validate_world(state)
+    local seen_entities = {}
+    for _, raw in ipairs(state.entities or {}) do
+        local id = ids.normalize(raw.id)
+        if not id or id == 0 or seen_entities[id] then return false end
+        seen_entities[id] = true
+    end
+    local seen_obstacles = {}
+    for _, raw_obs in ipairs(state.obstacles or {}) do
+        local obs_id = ids.normalize(raw_obs.id or 0)
+        if not obs_id or seen_obstacles[obs_id] then return false end
+        seen_obstacles[obs_id] = true
+    end
+    return true
+end
+
 -- Resolve against this entire full state, never an old entity table. Once
 -- resolved even a legacy name binding is pinned to its original player ID.
 local function resolve_player(a, entities)
@@ -390,8 +406,16 @@ function loci._handle_world_state(state, ack)
     local a = loci._active
     if not a or state.is_delta then return end
     local now = state._receive_time or loci._now()
-    local tick = state.tick ~= nil and assert(ids.normalize(state.tick)) or nil
-    local timestamp = state.timestamp ~= nil and assert(ids.normalize(state.timestamp)) or nil
+    local tick, timestamp
+    if state.tick ~= nil then
+        tick = ids.normalize(state.tick)
+        if not tick then return end
+    end
+    if state.timestamp ~= nil then
+        timestamp = ids.normalize(state.timestamp)
+        if not timestamp then return end
+    end
+    if not validate_world(state) then return end
 
     -- Feed NetworkStats telemetry (PR #2)
     if loci.network_stats then
@@ -573,7 +597,7 @@ function loci._handle_world_state(state, ack)
     local new_obstacles = {}
     if state.obstacles then
         for _, raw_obs in ipairs(state.obstacles) do
-            local obs_id = assert(ids.normalize(raw_obs.id))
+            local obs_id = assert(ids.normalize(raw_obs.id or 0))
             local obs = loci.obstacles[obs_id]
             local is_new = false
             if not obs then
@@ -634,9 +658,10 @@ function loci._handle_world_state(state, ack)
             queue(loci.on_reconnected, player)
         end
     else
-        if loci.my_entity_id then
+        if a.state == "READY" or loci.my_entity_id then
             loci._active_move_dx, loci._active_move_dy = 0, 0
             loci._stop_redundancy_remaining = 0
+            loci._was_incapacitated_with_move = false
             local controls = {}
             for _, item in ipairs(a.outbound) do
                 if not item.gameplay then controls[#controls+1] = item end
