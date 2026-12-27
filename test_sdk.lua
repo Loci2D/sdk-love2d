@@ -724,7 +724,9 @@ assert(loci.show_debug_overlay == false, "second f3 must toggle overlay back to 
 -- Test Inflight intent sequence RTT tracking
 local ok_pb, pb = pcall(require, "pb")
 if ok_pb and pb then
-    pcall(function() pb.loadfile("lib/game_packets.pb") end)
+    -- The mock peer and SDK now own independent protobuf registries.
+    assert(pb.loadfile("lib/game_packets.pb"))
+    assert(require("loci.network.schema").load("lib/"))
     loci._inflight_intents = {}
     loci._mock_time = 500.000
     loci._sequence_id = 99

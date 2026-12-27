@@ -3,6 +3,8 @@
 -- Defines Entity metatable, property casting, helpers, and spatial queries.
 -- ============================================================================
 
+local prefix = (...):match("^(.-)entity$")
+local ids = require(prefix .. "uint64")
 local entity_module = {}
 
 local loci_ctx = nil
@@ -25,6 +27,8 @@ function entity_module.cast_property_value(val)
     if type(val) ~= "string" then return val end
     if val == "true" or val == "True" then return true end
     if val == "false" or val == "False" then return false end
+    -- Decimal owner IDs and tick properties may exceed binary64 precision.
+    if #val >= 16 and val:match("^[0-9]+$") then return ids.normalize(val) or val end
     local num = tonumber(val)
     if num ~= nil then return num end
     return val
@@ -106,7 +110,7 @@ entity_module.Entity = Entity
 
 function entity_module.new_entity(id, blueprint, entity_type)
     local ent = {
-        id = id,
+        id = assert(ids.normalize(id)),
         name = blueprint,
         blueprint = blueprint,
         entity_type = entity_module.normalize_entity_type(entity_type) or (entity_type == nil and "prop" or "unknown"),
@@ -177,7 +181,7 @@ function entity_module.get_entities_by_type(ctx, type_name)
             table.insert(list, e)
         end
     end
-    table.sort(list, function(a, b) return (a.id or 0) < (b.id or 0) end)
+    table.sort(list, function(a, b) return ids.compare_ids(a.id, b.id) end)
     return list
 end
 

@@ -5,6 +5,7 @@
 
 local modname = ... or "loci.obstacle"
 local prefix = (modname:match("^(.-)obstacle$") or "loci."):gsub("%.+$", ".")
+local ids = require(prefix .. "uint64")
 local entity_mod = require(prefix .. "entity")
 
 local obstacle_module = {}
@@ -94,7 +95,7 @@ obstacle_module.Obstacle = Obstacle
 
 function obstacle_module.new_obstacle(id, blueprint)
     local obs = {
-        id = id,
+        id = assert(ids.normalize(id)),
         blueprint = blueprint or "wall",
         shape = "aabb",
         x = 0,
@@ -146,7 +147,7 @@ local function ensure_sorted_cache(ctx)
         for _, obs in pairs(ctx.obstacles or {}) do
             table.insert(list, obs)
         end
-        table.sort(list, function(a, b) return a.id < b.id end)
+        table.sort(list, function(a, b) return ids.compare_ids(a.id, b.id) end)
         ctx._obstacles_list_cache = list
     end
     return ctx._obstacles_list_cache
@@ -177,7 +178,7 @@ end
 function obstacle_module.get_obstacle(ctx, id)
     ctx = ctx or loci_ctx
     if not ctx or not ctx.obstacles then return nil end
-    return ctx.obstacles[id]
+    return ctx.obstacles[ids.normalize(id)]
 end
 
 function obstacle_module.get_obstacles_by_blueprint(ctx, blueprint_name)

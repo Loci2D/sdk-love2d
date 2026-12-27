@@ -5,6 +5,7 @@
 
 local modname = ... or "loci.netcode.prediction"
 local prefix = modname:match("^(.-)netcode%.prediction$") or "loci."
+local ids = require(prefix .. "uint64")
 local entity_mod = require(prefix .. "entity")
 
 local prediction_module = {}
@@ -34,9 +35,9 @@ function prediction_module.is_incapacitated(entity, cur_tick)
     local is_dead_prop = entity:get("is_dead")
     local is_dead = (is_dead_prop == "true" or is_dead_prop == true or is_dead_prop == 1 or is_dead_prop == "1")
     if is_dead then return true end
-    local stunned_until = tonumber(entity:get("stunned_until")) or 0
-    local paralyzed_until = tonumber(entity:get("paralyzed_until")) or 0
-    return (cur_tick < stunned_until) or (cur_tick < paralyzed_until)
+    local stunned_until = ids.normalize(entity:get("stunned_until")) or 0
+    local paralyzed_until = ids.normalize(entity:get("paralyzed_until")) or 0
+    return ids.compare_ids(cur_tick, stunned_until) or ids.compare_ids(cur_tick, paralyzed_until)
 end
 
 local function apply_static_mtv(entity, nx, ny, penetration)
@@ -136,13 +137,13 @@ end
 
 function prediction_module.predict_local_player(entity, ctx, dt, tick_rate, prediction_starved)
     local cur_tick = ctx._last_state_tick or 0
-    local dashing_until = tonumber(entity:get("dashing_until")) or 0
+    local dashing_until = ids.normalize(entity:get("dashing_until")) or 0
     local incapacitated = prediction_module.is_incapacitated(entity, cur_tick)
 
     if incapacitated or prediction_starved then
         entity.vx = 0
         entity.vy = 0
-    elseif cur_tick < dashing_until then
+    elseif ids.compare_ids(cur_tick, dashing_until) then
         -- Dash active: let server physical velocity guide displacement
         local vx_sec = (entity.vx or 0) * tick_rate
         local vy_sec = (entity.vy or 0) * tick_rate
