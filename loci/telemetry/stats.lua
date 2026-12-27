@@ -145,7 +145,10 @@ function NetworkStats:record_rtt(rtt_ms)
 end
 
 function NetworkStats:record_snapshot(server_tick, client_time_sec)
-    client_time_sec = client_time_sec or self.clock()
+    if client_time_sec == nil then
+        assert(type(self.clock) == "function", "monotonic clock source required")
+        client_time_sec = self.clock()
+    end
     server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or nil
 
     -- 1. Delta snapshot arrival and received frequency (Hz)

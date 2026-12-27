@@ -1,6 +1,7 @@
 -- PR-04 / RF-01. Snapshot the closed v1 configuration. A consumer call is
 -- a transaction boundary, including a throw after a reentrant registration.
-local prefix = (...):match("^(.-)netcode%.model$")
+local name = ... or "loci.netcode.model"
+local prefix = name:match("^(.-)netcode%.model$") or "loci."
 local context = require(prefix .. "netcode.context")
 local observe = require(prefix .. "telemetry.observe")
 local model = {}

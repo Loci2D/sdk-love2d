@@ -73,7 +73,7 @@ Draw `x, y` and use physical `vx, vy` for animation. Public velocities remain in
 * Model v1 requires `version=1` and `simulate(state,input,dt,context)`. Return a fresh table containing exactly finite `x,y,vx,vy` in world units and units **per second**. Apply command effects only for the matching kind. Handle `continue` without starting a direction, destination or stop. Set `predict_destination=true` only when this is reproducible. Choose one `collision_mode` from `model` (default), `sdk` and `none`.
 * Optional `capture_context(view,input,dt)` returns bounded plain data or `nil,"unavailable"`. Read properties and complete geometry in the callback. Return `view.geometry` inside the context for later scoped reads via `:count()` and `:get(i)`. Optional `align(state,delta_seconds,context)` continues motion for up to 50 ms and can also decline. Simulation must always return valid kinematics. Throws and invalid kinematics isolate the model until explicit registration. Use only the callback arguments. External effects cannot be rolled back.
 
-See the [acceleration](examples/slice5/acceleration.lua), [historical geometry](examples/slice5/geometry.lua), [keyboard](examples/slice5/keyboard.lua), [click](examples/slice5/click.lua) and [mixed input](examples/slice5/mixed.lua) examples and [directed checks](tests/slice5/README.md).
+The source checkout includes examples in `examples/slice5/` (`acceleration.lua`, `geometry.lua`, `keyboard.lua`, `click.lua`, `mixed.lua`) and directed checks in `tests/slice5/README.md`.
 
 ### Recovery and input
 

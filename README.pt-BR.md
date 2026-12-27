@@ -73,7 +73,7 @@ Desenhe com `x, y` e use `vx, vy` físicos por tick para animação. Os quatro c
 * O modelo exige `version=1` e `simulate(state,input,dt,context)`. Retorne uma nova tabela com exatamente quatro números finitos `x,y,vx,vy`, em unidades do mundo e unidades **por segundo**. Aplique efeitos apenas para o comando correspondente. Em `continue`, preserve a trajetória sem iniciar direção, destino ou parada. Use `predict_destination=true` só se puder reproduzir o movimento. Escolha um `collision_mode` entre `model` (padrão), `sdk` e `none`.
 * O callback opcional `capture_context(view,input,dt)` retorna dados simples limitados ou `nil,"unavailable"`. Leia as propriedades e a geometria completa na chamada. Inclua `view.geometry` no contexto para leituras históricas via `:count()` e `:get(i)`. O alinhamento opcional `align(state,delta_seconds,context)` continua a trajetória por até 50 ms e também aceita recusa explícita. A simulação sempre exige cinemática válida. Exceções e resultados cinemáticos inválidos isolam o modelo até novo registro. Use apenas os argumentos fornecidos. Efeitos externos são irreversíveis.
 
-Veja os exemplos de [aceleração](examples/slice5/acceleration.lua), [geometria histórica](examples/slice5/geometry.lua), [teclado](examples/slice5/keyboard.lua), [clique](examples/slice5/click.lua) e [controle misto](examples/slice5/mixed.lua) e os [testes dirigidos](tests/slice5/README.md).
+O repositório-fonte inclui exemplos em `examples/slice5/` (`acceleration.lua`, `geometry.lua`, `keyboard.lua`, `click.lua`, `mixed.lua`) e testes dirigidos em `tests/slice5/README.md`.
 
 ### Recuperação e controles
 

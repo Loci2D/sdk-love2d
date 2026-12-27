@@ -1,6 +1,7 @@
 -- Scoped prediction. Send evidence lives in network.sequence. Only intervals
 -- own model data. Physical coordinates never come from the rendered entity.
-local prefix = (...):match("^(.-)netcode%.motion$")
+local name = ... or "loci.netcode.motion"
+local prefix = name:match("^(.-)netcode%.motion$") or "loci."
 local ids = require(prefix .. "uint64")
 local entity = require(prefix .. "entity")
 local prediction = require(prefix .. "netcode.prediction")
@@ -447,13 +448,13 @@ function motion.live(a,e,dt,starved)
         return fallback(a,current)
     end
     local scoped = a.profile ~= "LEGACY_UNSCOPED"
+    if not p.target then p.target=a.received end
     if starved then
         p.target=p.target+dt
         p.missing=p.target
         e.vx,e.vy = 0,0
         return
     end
-    if not p.target then p.target=a.received end
     if ctx.server_tick_rate ~= p.anchor.rate then return fallback(a,"rate_change") end
     if p.active and p.anchor.time and p.target+dt-p.anchor.time > .5+timeline.epsilon(p.target) then
         fallback(a,"horizon")

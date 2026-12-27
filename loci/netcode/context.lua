@@ -1,6 +1,6 @@
 -- PRC-03. Logical sizes are specified in tests/slice5/README.md.
-local name = ...
-local prefix = name:match("^(.-)netcode%.context$")
+local name = ... or "loci.netcode.context"
+local prefix = name:match("^(.-)netcode%.context$") or "loci."
 local obstacle = require(prefix .. "obstacle")
 local entity = require(prefix .. "entity")
 local context = {}

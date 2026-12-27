@@ -1,5 +1,6 @@
 -- PR-01. Only exact differences cross from tick space into seconds.
-local prefix = (...):match("^(.-)netcode%.timeline$")
+local name = ... or "loci.netcode.timeline"
+local prefix = name:match("^(.-)netcode%.timeline$") or "loci."
 local ids = require(prefix .. "uint64")
 local timeline = {}
 

@@ -1,6 +1,6 @@
 -- D4 send evidence is independent of the shorter-lived response correlations.
-local name = ...
-local prefix = name:match("^(.-)network%.sequence$")
+local name = ... or "loci.network.sequence"
+local prefix = name:match("^(.-)network%.sequence$") or "loci."
 local ids = require(prefix .. "uint64")
 local less = ids.compare_ids
 local observe = require(prefix .. "telemetry.observe")

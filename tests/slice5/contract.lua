@@ -357,3 +357,43 @@ assert(last()==destination and last().intent.move_to_pos)
 mixed(0,0)
 assert(last().intent.move)
 print("PASS keyboard, click, mixed control and geometry model examples")
+
+-- P1-01: headless NetworkStats.new() enforces explicit ADR 0009 monotonic clock.
+do
+    love = nil
+    local stats_mod = require("loci.telemetry.stats")
+    local no_clock = stats_mod.new()
+    local ok, err = pcall(function() no_clock:record_snapshot(10) end)
+    assert(not ok and tostring(err):find("monotonic clock source required", 1, true))
+    no_clock:record_snapshot(10, 1.0)
+    assert(no_clock.last_snapshot_time == 1.0)
+    local t = 2.0
+    local with_clock = stats_mod.new({clock = function() t = t + 0.5; return t end})
+    with_clock:record_snapshot(10)
+    with_clock:record_snapshot(11)
+    assert(with_clock.last_snapshot_time == 3.0)
+end
+
+-- P2-01: Slice 5 modules support loadfile() without modname.
+for _, path in ipairs({
+    "loci/netcode/motion.lua",
+    "loci/netcode/model.lua",
+    "loci/netcode/context.lua",
+    "loci/netcode/timeline.lua",
+    "loci/network/sequence.lua",
+}) do
+    local fn = assert(loadfile(path))
+    assert(type(fn()) == "table", path)
+end
+
+-- P2-03: motion.live initializes p.target before checking starved.
+do
+    reset(30)
+    local a = sdk._active
+    local me = player()
+    a.received = 1.5
+    a.physics.target = nil
+    require("loci.netcode.motion").live(a, me, 0.02, true)
+    assert(a.physics.target == 1.52 and a.physics.missing == 1.52 and me.vx == 0 and me.vy == 0)
+end
+print("PASS Slice 5 review regressions (P1-01, P2-01, P2-03)")
