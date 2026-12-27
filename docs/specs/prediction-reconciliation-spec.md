@@ -14,6 +14,8 @@ For [WAN-04](wan-validation-spec.md#episode-clocks-and-completion), record compl
 
 Map each required model, configuration, movement workload and repair population to the [WAN-05 manifest](wan-validation-spec.md#frozen-suite-manifest). Preserve the same interval selection, coverage obligations and verdicts under sequential and parallel execution. Isolate model state, histories, resources and clocks across workers. Report host costs separately from simulated durations.
 
+Under [WANC-02 authority](wan-validation-spec.md#criterion-authority), evaluate G3, hard snaps, eligible time, ordinary minima and comparison completeness per run. Keep independent proof of missed comparisons separate from capture loss. Attribute each dependent prediction restoration to its episode without changing the geometry endpoint or retroactively increasing coverage. A population result cannot rewrite the original run.
+
 [D4.4–8](#d4-movement-history) · [PR-01](#pr-01-temporal-reconciliation) · [PR-02](#pr-02-history-during-authoritative-fallback) · [PR-03](#pr-03-reconstruction-validity) · [PR-04](#pr-04-custom-prediction-model-contract) · [PR-05](#pr-05-physical-state-and-visual-smoothing) · [PR-06](#pr-06-destination-movement) · [PRC-01](#prc-01-temporal-alignment) · [PRC-02](#prc-02-asynchronous-gameplay-rejection) · [PRC-03](#prc-03-historical-context-and-geometry) · [PRCC-01](#prcc-01-temporal-geometry-compatibility) · [PRCC-02](#prcc-02-context-reuse-after-input-changes) · [R-07](#r-07-prediction-modes) · [R-08](#r-08-replay-budgets) · [RF-01](#rf-01-model-lifecycle)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.

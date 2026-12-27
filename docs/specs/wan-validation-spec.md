@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability) · [WANC-02](#wanc-02-verdict-hierarchy)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -385,7 +385,7 @@ After R-05 finalization of both streams, recompute expectations and metrics exte
 | Evaluator misses a known negative control | `FAIL` its qualification and block dependent acceptance |
 | Proven functional defect plus compromised mandatory evidence | `INVALID` for the run, retaining the observed defect |
 
-Distinguish an incorrect metric produced by the SDK from corruption of the evaluation report. A trustworthy report of an SDK defect is a valid failure. An untrustworthy publication cannot certify any result. Only `PASS` clears mandatory acceptance.
+Distinguish an incorrect metric produced by the SDK from corruption of the evaluation report. A trustworthy report of an SDK defect is a valid failure. An untrustworthy publication cannot certify any result. Only `PASS` clears mandatory acceptance. Apply [WANC-02 precedence](#precedence-and-dependencies) after classifying the source of missing values.
 
 ### Evaluator negative controls
 
@@ -711,7 +711,7 @@ For each primary population reconcile all frozen IDs in the four R-05 artifacts.
 | `N_failed` | Episodes with trustworthy evidence of a functional violation |
 | `N_invalid` | Episodes with inadequate setup, missing proof or compromised execution |
 
-Assign each planned ID one final disposition so `N_planned = N_recovered + N_failed + N_invalid` for primary episodes. Track exercise independently of disposition. Retain the IDs and reasons for unexercised conditions. If integrity also fails, count the episode once as invalid and preserve any observed defect separately. Count a late restoration or a missed mandatory request as a functional failure even if state eventually recovers.
+Assign each planned ID one final disposition so `N_planned = N_recovered + N_failed + N_invalid` for primary episodes. Track exercise independently of disposition. Apply [WANC-02 criterion authority](#criterion-authority) to distinguish episode outcomes from population gates. Retain the IDs and reasons for unexercised conditions. If integrity also fails, count the episode once as invalid and preserve any observed defect separately. Count a late restoration or a missed mandatory request as a functional failure even if state eventually recovers.
 
 | Observation | Required treatment |
 |---|---|
@@ -820,7 +820,7 @@ Retain the [four R-05 artifacts](#r-05-evidence-integrity) in `runs/<run-id>/` f
 | `suite-results.json` | Actual environment, evidence references, identity reconciliation, missing and duplicate obligations, aggregates, qualification, outcomes, causes and final verdict |
 | `suite-summary.md` | Human-readable coverage, failures, exclusions, missing work, operating costs and promotion decision |
 
-Publish the verified summary before the final suite results. The caller must detect absent or inconsistent completion independently. Evaluate per-run criteria, WAN-04 population gates and all applicable stage obligations. Preserve every defect even when integrity fails. Only `PASS` authorizes the relevant promotion. Skipped jobs, allowed workflow errors and partial execution cannot substitute for the supervisor's evidence check.
+Publish the verified summary before the final suite results. The caller must detect absent or inconsistent completion independently. Evaluate per-run criteria, WAN-04 population gates and all applicable stage obligations. Use the [WANC-02 result dimensions](#result-dimensions) and [publication rules](#immutable-publication-and-promotion). Preserve every defect even when integrity fails. Only `PASS` authorizes the relevant promotion. Skipped jobs, allowed workflow errors and partial execution cannot substitute for the supervisor's evidence check.
 
 | Suite observation | Decision |
 |---|---|
@@ -1081,3 +1081,154 @@ The 111 simulated hours cover ordinary runs only. Repeating every mask statistic
 | 22 · Late exclusion | Attempt to relabel a failed obligation after execution. Reject the changed population and retain the finding. | WANC-01.1, WANC-01.7 |
 | 23 · Missing population | Omit one mandatory group. Detect the deficit without substitution from controls or another scenario. Check an approved expansion separately. | WANC-01.5, WANC-01.7 |
 | 24 · Independent reconciliation | Recompute counts and costs from frozen obligations. Separate primary and directed work and verify required UDP evidence. | WANC-01.6, WANC-01.8 |
+
+## WANC-02 Verdict hierarchy
+
+**B.2, four scopes (alternative 2), frozen authority (policy 2), independent dimensions B, cause-based precedence B, existing artifacts (alternative 2) and dependency policy 2.** Successful episodes can still miss a population latency target. A complete record of an SDK omission is evidence of failure. Preserve both distinctions when consolidating results. Keep all existing thresholds and [WANC-01 obligation classes](#obligation-classes).
+
+### Criterion authority
+
+Before execution, freeze each criterion's ID, class, owning scope, required evidence, dependencies, population membership, permitted aggregation, applicable limits and propagation in the [suite manifest](#frozen-suite-manifest). Never move a criterion to another scope because observations are missing. Evaluate local obligations and applicable inherited outcomes separately.
+
+| Scope | Responsibility and relationship |
+|---|---|
+| `EPISODE` | One directed incident, its verified effect, individual limits and expected outcome. |
+| `RUN` | One execution, its local criteria, observations and associated episode outcomes. |
+| `POPULATION` | A frozen group of compatible observations across the designated runs. Evaluate its own criteria independently of unrelated groups. |
+| `SUITE` | Reconcile all required identities, qualifications, run results, population results and stage obligations. Only the supervisor can authorize promotion. |
+
+A run can supply distinct episodes to several populations and contribute directly to suite acceptance. A population consumes only its assigned evidence and relevant inherited findings. A failure elsewhere in the same run does not automatically invalidate independent observations. Invalidate every affected dependency when the shared evidence is compromised. Preserve the original cause ID across all references. Do not count one defect repeatedly merely because it affects several scopes.
+
+| Criterion | Owning scope |
+|---|---|
+| Actual injected fault effect | `EPISODE` |
+| Healthy recovery preconditions | `EPISODE` |
+| Individual repair deadline | `EPISODE` |
+| Six-send ceiling and spacing | `EPISODE` |
+| Authoritative recovery of the incident | `EPISODE` |
+| Dependent prediction restoration for the incident | `EPISODE` |
+| Integrity and completion of the four run artifacts | `RUN` |
+| Identity, epoch and session isolation | `RUN` |
+| Callback correctness | `RUN` |
+| Exercised capability behavior | `RUN` |
+| G3 physical P95, P99 and maximum | `RUN` |
+| Unwarranted hard snaps | `RUN` |
+| Eligible time coverage | `RUN` |
+| Ordinary sample minimum | `RUN` |
+| Eligible comparison completeness | `RUN` |
+| Deterministic RTT and individual transport limits | `RUN` |
+| Memory, queues and work ceilings | `RUN` |
+| Minimum eligible repair episodes | `POPULATION` |
+| 100% required recovery | `POPULATION` |
+| Keyframe recovery P95 | `POPULATION` |
+| Geometry recovery P95 | `POPULATION` |
+| Evaluator and simulator qualification | `SUITE` |
+| Mandatory combination and obligation coverage | `SUITE` |
+| Candidate and dependency correspondence | `SUITE` |
+| Distribution correspondence | `SUITE` |
+| Promotion authorization for the stage | `SUITE` |
+
+The WAN-01 evaluator reconstructs episode and run behavior and computes authorized statistics from independent evidence. The supervisor verifies completion independently, including when the writer cannot publish a verdict. Reconcile [WAN-03](#independent-populations) ordinary metrics per run. Never pool G3 or time coverage across seeds. Apply [WAN-04](#episode-populations) to raw repair times only within compatible frozen groups. Never average percentiles, merge repair types or compensate across models, profiles, scenarios, runtimes or descriptors. Keep the diagnostic Smoke P95 and Stress quality rules.
+
+### Result dimensions
+
+| Field | Meaning |
+|---|---|
+| `evidence_integrity` | Trustworthiness of the required sources, configuration, capture and publication |
+| `completeness` | Presence of required evidence, identities and sufficient populations, distinguishing observed omissions from lost proof |
+| `functional_correctness` | Observed behavior against mandatory functional contracts |
+| `statistical_acceptance` | Applicable statistical limits evaluated on valid, sufficient observations |
+| `verdict` | Single final decision for the scope, one of `PASS`, `FAIL` or `INVALID` |
+
+Keep the four dimensions independently readable. A confirmed regression remains visible in a scope whose final verdict is `INVALID`. Report `has_proven_failures`, criterion IDs, affected scope and member IDs, observed values, limits, failure causes, unavailable reasons and evidence references. Identify missing and failed runs separately. Include the population ID and contributing episode IDs for each aggregate. Use stable references to lower-level detail so the suite can locate every finding without scanning unrelated runs.
+
+Use `UNAVAILABLE` for a dimension or a dependent measurement that cannot be evaluated, with an explicit reason and cause reference. `NOT_APPLICABLE` remains a predeclared classification of a specific obligation. Neither is a fourth verdict. Keep independent criteria evaluable. An unavailable required result needs a classified cause before finalization. Do not turn a missing mandatory measurement into an exclusion, a zero or a success.
+
+### Precedence and dependencies
+
+Classify the cause first. Verify integrity, mandatory identities and expected evidence independently of whether the SDK performed the expected action. An intact observer proving an omission satisfies the proof requirement for that failure. A missing value caused solely by the proven defect cannot create a second infrastructure fault. Insufficient evidence without such a cause blocks acceptance. For already classified mandatory outcomes and the scope's own gates, apply `INVALID > FAIL > PASS`. Preserve the complete set of findings regardless of order. Do not authorize a stage on partial results.
+
+| Observation | Decision |
+|---|---|
+| All required evidence and applicable obligations satisfied | `PASS` |
+| Proven functional violation with complete evidence | `FAIL` |
+| Mandatory statistical bound exceeded on a valid population | `FAIL` at its owning scope |
+| SDK omits an eligible measurement with a healthy observer | `FAIL` even if the omission also prevents the minimum |
+| SDK fails a proven recoverable episode | `FAIL` even without a completed duration |
+| Population below minimum without a proven product violation | `INVALID` |
+| Collector loses a required observation | `INVALID` |
+| Executor omits a required run | `INVALID` |
+| Required identity or effective configuration mismatches | `INVALID` |
+| Confirmed defect plus independently compromised mandatory evidence | `INVALID` and retain the defect |
+| Diagnostic target exceeded | Record the observation without automatic rejection |
+| Justified structural exclusion frozen before execution | Exclude only that criterion. Preserve associated negative controls. |
+| Negative control detects the intended discrepancy and classification | Pass the control. Keep the synthetic defect out of ordinary populations. |
+| Qualification misses a negative control | `FAIL` qualification and mark dependent acceptance `INVALID` |
+| Distribution lacks verified correspondence | Block promotion. Prior results remain bound to the tested candidate. |
+
+| Original cause | Dependent criterion | Treatment |
+|---|---|---|
+| SDK omits a mandatory request | Request delay | Unavailable due to the functional failure. Preserve the failed obligation. |
+| Collector loses a required request event | Request delay | Unavailable due to compromised evidence. |
+| Legitimate natural recovery before any request was due | Request delay | No request required for that natural control. Preserve the planned population. |
+| Deliberately disabled prediction | Prediction restoration time | Structurally inapplicable under the frozen mode. |
+| Geometry complete, prediction still blocked | Prediction restoration time | Await the applicable outcome within existing limits. Preserve all blocked time. |
+| Proven failed recovery | Mandatory recovery P95 | No acceptance value. A completed-subset percentile may be reported only as diagnostic. |
+
+For a Full run, 999 of 999 valid ordinary comparisons with no proven defect fall below the minimum and yield `INVALID`. With 1,000 eligible comparisons and 999 measured, a proven SDK omission yields `FAIL`. Losing the thousandth observation in the collector yields `INVALID` instead.
+
+For 100 otherwise valid Full keyframe repairs, 94 at 300 ms and six at 1,500 ms give a nearest-rank P95 of 1,500 ms. The individual 5 s deadlines can all pass while the population fails its 1 s gate. The suite fails with complete evidence. The run reports remain unchanged. A P95 of exactly 1,000 ms meets that gate. In the [99-completion example](#episode-accounting-and-verdicts), a diagnostic 300 ms P95 cannot excuse the failed episode.
+
+### Immutable publication and promotion
+
+| Existing artifact | Scope and contents |
+|---|---|
+| `events.csv` | Incident identities, fault effects, scope transitions, dependencies and original observations |
+| `telemetry.csv` | Valid measurements, durations and explicit availability with causal references |
+| `results.json` | Local run criteria and associated episode results, with dimensions and causes |
+| `summary.md` | Readable run diagnosis and individual findings |
+| `suite-manifest.json` | Frozen criterion ownership, classes, membership, evidence requirements and aggregation rules |
+| `suite-results.json` | Population results, references to immutable run evidence, independent findings and suite decision |
+| `suite-summary.md` | Failures, missing proof, legitimate exclusions, unmet gates and promotion decision |
+
+Follow [R-05 finalization](#r-05-evidence-integrity) and [WAN-05 suite publication](#suite-artifacts-and-verdicts). Never reopen a finalized run to insert a later aggregate or change its verdict. Represent absent or inconsistent completion in the supervisor's reconciliation even when no local report exists. No additional population files are required. Only the supervisor may authorize promotion after a complete applicable suite passes, qualification remains valid and the actual candidate and distribution correspond. A passing run alone has no promotion authority.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WANC-02.1 · Authority | Freeze criterion ownership, evidence and aggregation at one of four scopes before execution. |
+| WANC-02.2 · Immutability | Preserve finalized local outcomes and original observations across later population and suite decisions. |
+| WANC-02.3 · Dimensions | Publish four independent diagnostic dimensions and one final verdict per scope. Preserve all proven findings. |
+| WANC-02.4 · Precedence | Classify causes before propagating outcomes. Distinguish a product omission from missing independent proof. |
+| WANC-02.5 · Aggregation | Keep ordinary gates per run and pool compatible raw repair measurements only as authorized. |
+| WANC-02.6 · Dependencies | Link unavailable criteria to their causes. Prevent invented times, double counting and retrospective exclusions. |
+| WANC-02.7 · Artifacts | Use the seven existing artifact roles and retain population-level detail and references in suite results. |
+| WANC-02.8 · Promotion | Require supervisor verification of all applicable gates, qualification and candidate correspondence before promotion. |
+
+### SDK review WANC-02 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Passing episode | Prove preconditions, effect, timely recovery and individual limits. Credit only the assigned population. | WANC-02.1, WANC-02.5 |
+| 02 · Passing run, failed population | Preserve local success when a later aggregate exceeds its bound. Record the population failure separately. | WANC-02.1, WANC-02.2 |
+| 03 · Independent populations | Pass geometry and fail keyframe P95. Keep both results and fail the complete suite. | WANC-02.3, WANC-02.5 |
+| 04 · Complete suite | Verify all mandatory scope outcomes, qualifications and candidate identities before granting authorization. | WANC-02.1, WANC-02.8 |
+| 05 · Exact limit | Accept keyframe P95 of 1,000 ms and geometry P95 of 1,500 ms on otherwise valid Full populations. | WANC-02.5 |
+| 06 · Aggregate violation | Reconstruct 94 fast and six slow keyframe repairs. Fail P95 at rank 95 despite all individual deadlines passing. | WANC-02.1, WANC-02.5 |
+| 07 · Functional failure | Keep one proven failure among 100 attempts. A 300 ms diagnostic P95 over 99 completions cannot authorize acceptance. | WANC-02.4, WANC-02.6 |
+| 08 · No G3 pooling | Combine a failing and a passing seed only for reporting. Reject any pooled substitute for per-run G3 and coverage. | WANC-02.5 |
+| 09 · SDK omission | Prove 999 of 1,000 required comparisons with an intact observer. Require `FAIL` despite the consequent shortfall. | WANC-02.4 |
+| 10 · Collector omission | Lose the thousandth observation in collection. Require `INVALID` and a distinct integrity cause. | WANC-02.3, WANC-02.4 |
+| 11 · Insufficient samples | Verify 999 of 999 with no defect. Mark the Full run `INVALID` and preserve the correct completeness ratio. | WANC-02.3, WANC-02.4 |
+| 12 · Mixed causes | Combine a proven regression with independently corrupted mandatory evidence. Preserve the failure under `INVALID`. | WANC-02.3, WANC-02.4 |
+| 13 · Missing request | Prove an omitted mandatory request. Propagate one functional cause without inventing request latency or a capture fault. | WANC-02.4, WANC-02.6 |
+| 14 · Natural recovery | Verify recovery before a request obligation in a natural control. Retain legitimate absence without crediting explicit repair. | WANC-02.6 |
+| 15 · Disabled prediction | Omit restoration timing only for predeclared disabled mode. Preserve the negative integration control. | WANC-02.1, WANC-02.6 |
+| 16 · Separate endpoints | Complete geometry before dependent prediction. Preserve the gap and evaluate restoration only on valid publication or its terminal outcome. | WANC-02.6 |
+| 17 · Immutable run | Compare all four run files before and after consolidation. Require identical contents after an aggregate failure. | WANC-02.2, WANC-02.7 |
+| 18 · Parallel order | Reverse worker completion order. Preserve verdicts, membership and cause identities without duplicating findings. | WANC-02.2, WANC-02.4 |
+| 19 · Valid negative control | Detect the intended synthetic defect and classification. Pass the control without counting a product regression. | WANC-02.4, WANC-02.8 |
+| 20 · Failed qualification | Miss an evaluator control. Fail qualification, invalidate dependent acceptance and block promotion. | WANC-02.4, WANC-02.8 |
+| 21 · Missing seed | Pass every reported run while omitting a required seed. Invalidate the suite without editing the run files. | WANC-02.2, WANC-02.8 |
+| 22 · Structural exclusion | Honor a justified frozen exclusion while enforcing its required negative checks. Reject late relabeling. | WANC-02.1, WANC-02.6 |
+| 23 · Different distribution | Substitute an unverified package after successful validation. Block promotion and retain the original evidence. | WANC-02.2, WANC-02.8 |
+| 24 · Independent reconstruction | Recompute all four scopes from the original records and manifest. Verify dimensions, causes, both summaries and all published decisions. | WANC-02.3, WANC-02.5, WANC-02.7, WANC-02.8 |

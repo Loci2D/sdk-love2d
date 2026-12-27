@@ -244,6 +244,8 @@ For the D3.2 automatic budget see the [SL-04 timing example](#sl-04-automatic-re
 
 For [WAN-04](wan-validation-spec.md#episode-clocks-and-completion), distinguish the contractual start of each repair budget from detection, local attempts and the first effective request. A restored link cannot restart the budget. Check RF-02 before accepting late completion. Keep natural recovery, automatic reconnect and exceptional rebind outside explicit repair percentiles.
 
+Apply [WANC-02 precedence](wan-validation-spec.md#precedence-and-dependencies) to each obligation. A healthy observer proving a missed mandatory request establishes a functional failure. Link the unavailable request delay to that cause. Lost evidence instead compromises integrity. Verify incident limits per episode, session identity and callbacks per run, and aggregate repair latency only in the authorized population.
+
 A missing baseline triggers `request_keyframe = true` only when the corresponding feature is enabled. Share the D3.7 budgets across both sockets per SDK instance. Measure Lua heap separately from payload.
 
 | Requirement | Implementation boundary and evidence |
