@@ -7,7 +7,8 @@ local schema_module = {}
 
 local pb = nil
 local active
-local prefix = (...):match("^(.-)network%.schema$")
+local modname = ... or "loci.network.schema"
+local prefix = modname:match("^(.-)network%.schema$") or "loci."
 local contract = require(prefix .. "network.contract")
 
 -- Discover directories of current script and SDK root to locate adjacent 'lib/' folder
@@ -201,6 +202,9 @@ end
 -- Schema requirements are identical for strict and explicit legacy peers.
 function schema_module.load(base_path, compatibility, defaults)
     if not pb or not pb.state then return false, nil, "native pb.state required" end
+    if base_path ~= nil and type(base_path) ~= "string" then
+        return false, nil, "invalid base_path"
+    end
     if compatibility and compatibility ~= "strict" and compatibility ~= "legacy" then
         return false, nil, "invalid compatibility"
     end

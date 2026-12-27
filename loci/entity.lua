@@ -3,7 +3,8 @@
 -- Defines Entity metatable, property casting, helpers, and spatial queries.
 -- ============================================================================
 
-local prefix = (...):match("^(.-)entity$")
+local modname = ... or "loci.entity"
+local prefix = modname:match("^(.-)entity$") or "loci."
 local ids = require(prefix .. "uint64")
 local entity_module = {}
 

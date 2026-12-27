@@ -37,7 +37,7 @@ sdk-love2d/
 
 Both descriptor paths require the native `pb` module. The SDK looks for `game_packets.proto` first and uses `game_packets.pb` when the text is absent. Pass a directory as `base_path` to select that directory only. The selected descriptor must match the bundled v0.7.1 contract even for older peers. A missing or incompatible schema makes `connect` or `resume` return `false` before sending or changing an existing session. Correct the path and retry.
 
-Entity and obstacle IDs, callback keys and snapshot ticks are numbers through `9007199254740991` and canonical decimal strings above that through `18446744073709551615`. Keep these keys intact. Converting a large string with `tonumber` can merge two different IDs. See the [Slice 1 checks](tests/slice1/README.md) in the source repository.
+Entity and obstacle IDs, callback keys and snapshot ticks are numbers through `9007199254740991` and canonical decimal strings above that through `18446744073709551615`. Keep these keys intact. Converting a large string with `tonumber` can merge two different IDs.
 
 ---
 

@@ -3,7 +3,8 @@
 -- Formats and writes chronological network performance logs to disk.
 -- ============================================================================
 
-local prefix = (...):match("^(.-)telemetry%.exporter$")
+local modname = ... or "loci.telemetry.exporter"
+local prefix = modname:match("^(.-)telemetry%.exporter$") or "loci."
 local ids = require(prefix .. "uint64")
 local exporter_module = {}
 

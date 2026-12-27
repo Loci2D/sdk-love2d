@@ -43,6 +43,7 @@ make_fixture intent 's/oneof intent/oneof changed/'
 make_fixture fragment 's/bytes payload/string payload/'
 make_fixture pong 's/uint64 server_tick/uint32 server_tick/'
 make_fixture recovery 's/repeated uint32 missing_chunks/uint32 missing_chunks/'
+make_fixture enum 's/PROJECTILE = 3;/PROJECTILE = 3; EXTRA_ENUM = 4;/'
 for file in "$fixtures"/*/game_packets.proto; do
     protoc -I"$(dirname "$file")" --descriptor_set_out="${file%.proto}.pb" "$file"
 done

@@ -1,6 +1,7 @@
 -- v0.7.1 wire contract, independent of either distributed descriptor.
 -- Each array index is the field number. The same map drives the uint64 audit.
-local prefix = (...):match("^(.-)network%.contract$")
+local modname = ... or "loci.network.contract"
+local prefix = modname:match("^(.-)network%.contract$") or "loci."
 local ids = require(prefix .. "uint64")
 local contract = {}
 
@@ -81,6 +82,9 @@ function contract.validate(pb)
         assert(select(3, pb.type(full)) == "enum", full)
         for i, label in ipairs(entries) do
             assert(pb.field(full, i - 1) == label, full .. "." .. label)
+        end
+        for label, value in pb.fields(full) do
+            assert(entries[value + 1] == label, full .. "." .. label)
         end
     end
     for name, fields in pairs(messages) do

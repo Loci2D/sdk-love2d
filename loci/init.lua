@@ -399,18 +399,21 @@ function loci._handle_world_state(state)
     local now = state._receive_time or loci._mock_time or socket.gettime()
     loci._last_packet_received_time = now
 
+    local tick = state.tick ~= nil and assert(ids.normalize(state.tick)) or nil
+    local timestamp = state.timestamp ~= nil and assert(ids.normalize(state.timestamp)) or nil
+
     -- Feed NetworkStats telemetry (PR #2)
     if loci.network_stats then
-        loci.network_stats:record_snapshot(state.tick, now)
+        loci.network_stats:record_snapshot(tick, now)
         local fps = 60.0
         if love and love.timer and love.timer.getFPS then
             fps = love.timer.getFPS()
         end
-        loci.network_stats:record_telemetry_row(math.floor(now * 1000), state.tick, fps)
+        loci.network_stats:record_telemetry_row(math.floor(now * 1000), tick, fps)
     end
 
     -- Count stale packets in telemetry without applying their world state.
-    if state.tick and loci._last_state_tick and not ids.compare_ids(loci._last_state_tick, state.tick) then
+    if tick and loci._last_state_tick and not ids.compare_ids(loci._last_state_tick, tick) then
         return
     end
     loci._last_state_received_time = now
@@ -429,11 +432,11 @@ function loci._handle_world_state(state)
     end
 
     -- Auto-detect server tick rate from authoritative timestamp and tick delta
-    if state.tick ~= nil then
-        if state.timestamp and state.timestamp ~= 0 then
+    if tick ~= nil then
+        if timestamp and timestamp ~= 0 then
             if loci._last_state_tick and loci._last_state_timestamp then
-                local dticks = ids.delta(state.tick, loci._last_state_tick)
-                local dtime = ids.delta(state.timestamp, loci._last_state_timestamp)
+                local dticks = ids.delta(tick, loci._last_state_tick)
+                local dtime = ids.delta(timestamp, loci._last_state_timestamp)
                 if dticks and dtime and dticks > 0 and dtime > 0 then
                     local estimated_rate = math.floor((dticks * 1000.0 / dtime) + 0.5)
                     if estimated_rate >= 10 and estimated_rate <= 240 then
@@ -441,9 +444,9 @@ function loci._handle_world_state(state)
                     end
                 end
             end
-            loci._last_state_timestamp = state.timestamp
+            loci._last_state_timestamp = timestamp
         end
-        loci._last_state_tick = state.tick
+        loci._last_state_tick = tick
     end
 
     -- Match state synchronization
@@ -629,7 +632,7 @@ function loci._handle_world_state(state)
     end
 
     -- Record snapshot in circular buffer for remote entity interpolation (Phase 1 - ADR 0001)
-    buffer_mod.record_snapshot(loci._snapshot_buffer, state.tick, now, loci.entities, loci._max_snapshot_history or 20)
+    buffer_mod.record_snapshot(loci._snapshot_buffer, tick, now, loci.entities, loci._max_snapshot_history or 20)
 end
 
 function loci._handle_response(resp)

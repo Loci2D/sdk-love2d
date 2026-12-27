@@ -4,7 +4,8 @@
 -- ============================================================================
 
 local socket = require("socket")
-local prefix = (...):match("^(.-)network%.protocol$")
+local modname = ... or "loci.network.protocol"
+local prefix = modname:match("^(.-)network%.protocol$") or "loci."
 local ids = require(prefix .. "uint64")
 local protocol_module = {}
 

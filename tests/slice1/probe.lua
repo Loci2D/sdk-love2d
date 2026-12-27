@@ -181,7 +181,7 @@ assert(join.client_capabilities == 0 and join.schema_version == 1)
 local udp, entities = loci._udp, loci.entities
 local good = codec.encode(response, {entity_id = max})
 for _, fault in ipairs({"stale", "broken", "number", "name", "type", "cardinality",
-    "identity", "payload", "intent", "fragment", "pong", "recovery"}) do
+    "identity", "payload", "intent", "fragment", "pong", "recovery", "enum"}) do
     write(path, read(fixtures .. "/" .. fault .. "/game_packets." .. ext))
     for _, policy in ipairs({"strict", "legacy"}) do
         assert(not schema.load(nil, policy), fault)
@@ -197,6 +197,10 @@ for _, fault in ipairs({"stale", "broken", "number", "name", "type", "cardinalit
 end
 write(path, original)
 assert(not schema.load("missing-path", "legacy"))
+for _, bad_path in ipairs({false, 123, {}}) do
+    local ok, _, err = schema.load(bad_path)
+    assert(not ok and err == "invalid base_path")
+end
 assert(loci.resume("localhost", 1, "A", "retained", dir))
 assert(opened == 2 and closed == 1 and #sent == 2)
 codec = schema.get_pb()
@@ -271,6 +275,14 @@ loci.network_stats:record_telemetry_row(10001, max, 60)
 assert(loci.network_stats:export_csv("ticks.csv"))
 local csv = read("ticks.csv")
 assert(csv:find("," .. second .. ",", 1, true) and csv:find("," .. max .. ",", 1, true))
+loci.network_stats:record_snapshot("0", 2.0)
+assert(loci.network_stats.last_server_tick == second)
+loci.network_stats:record_telemetry_row(10002, "42", 60)
+local last_row_idx = ((loci.network_stats.csv_index - 2) % loci.network_stats.max_csv_rows) + 1
+assert(loci.network_stats.csv_rows[last_row_idx].server_tick == 42)
+loci._last_state_tick, loci._last_state_timestamp = nil, nil
+loci._handle_world_state({tick = "10", timestamp = "100", entities = {}})
+assert(loci._last_state_tick == 10 and loci._last_state_timestamp == 100)
 host_unchanged()
 print("PASS D4.3 sequences, scope, ticks, Pong, nested IDs, callbacks, lookups, buffer and CSV")
 

@@ -134,6 +134,7 @@ end
 
 function NetworkStats:record_snapshot(server_tick, client_time_sec)
     client_time_sec = client_time_sec or (os.clock and os.clock() or 0)
+    server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or nil
 
     -- 1. Delta snapshot arrival and received frequency (Hz)
     if self.last_snapshot_time ~= nil then
@@ -186,7 +187,7 @@ function NetworkStats:record_telemetry_row(client_time_ms, server_tick, fps)
     local row = self.csv_rows[self.csv_index]
     if row then
         row.client_time_ms = client_time_ms or 0
-        row.server_tick = server_tick or (self.last_server_tick or 0)
+        row.server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or (self.last_server_tick or 0)
         row.rtt_ms = self.rtt
         row.jitter_ms = self.jitter
         row.delta_snapshot_ms = self.delta_snapshot_ms
