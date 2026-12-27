@@ -54,7 +54,13 @@ A return of `true` means local startup succeeded. A replacement keeps the previo
 
 Room 0 selects the server default. Store `get_session_token()` only with its host, port and confirmed `get_room_id()`. The room is nil when unknown. `resume` can reuse the active credential at that destination. `set_session_token(token)` stages a token for the next explicit call, and nil clears staging. The getter prefers the active token. Keep the invite (`access_token`) separate.
 
-The default requires v0.7.1 identity. For older peers select `compatibility = "legacy"` before connecting. A missing ID then permits one exact PLAYER name match. Multiple matches fail. Without room and epoch, address reuse remains ambiguous. This intermediate build uses mask 0. When a scoped resume has no reliable local sequence history, the SDK waits for a matching Pong and a newer full state with the player. An uncertain unscoped resume fails with `sequence_unavailable`.
+The default requires v0.7.1 identity. For older peers select `compatibility = "legacy"` before connecting. A missing ID then permits one exact PLAYER name match. Multiple matches fail. Without room and epoch, address reuse remains ambiguous. Strict connections advertise both v0.7.1 capabilities (mask 3). Legacy connections use full snapshots (mask 0). When a scoped resume has no reliable local sequence history, the SDK waits for a matching Pong and a newer full state with the player. An uncertain unscoped resume fails with `sequence_unavailable`.
+
+### Snapshots and obstacles
+
+The SDK publishes a tick only after validating the entire snapshot and merging applicable deltas. It acknowledges committed ticks even at idle. Entity and obstacle lists use ascending numeric ID order. `get_snapshot_buffer()` returns a copy of the recent authoritative positions and velocities, in world units and units per tick. Use `x` and `y` for drawing.
+
+A compact snapshot can arrive before its obstacle chunks. The last complete geometry stays visible while the SDK requests missing data and pauses collision-dependent prediction. Gameplay can continue. Only a complete empty revision clears versioned geometry. Capacity overflow or exhausted repair ends the binding with `obstacle_sync_failed` in phase `obstacles`.
 
 ### Recovery and input
 

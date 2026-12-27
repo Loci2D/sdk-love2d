@@ -22,7 +22,10 @@
 ### 2. State Access
 Keep entity and obstacle IDs, callback keys and snapshot ticks as returned. Values through `9007199254740991` are Lua numbers. Larger values are decimal strings through `18446744073709551615`. Preserve them in storage and lookups, including owner IDs. Avoid `tonumber` on large IDs and raw `<` on mixed types.
 
-- `loci.get_entities()`: Returns a table of all entities currently visible to the client.
+Strict sessions use deltas, fragmented snapshots and independent versioned obstacles. Legacy sessions use full snapshots. The SDK handles ACKs and bounded repairs. During geometry repair, the last complete map remains visible and collision-dependent prediction pauses. Handle `obstacle_sync_failed` as a terminal session failure. Entity and obstacle queries return ascending numeric ID order.
+
+- `loci.get_snapshot_buffer()` returns a copy of recent atomic commits. Each entry has `tick`, `receive_time`, `obstacles_version` and `entities[id]` with authoritative `x`, `y`, `vx`, `vy`. A version alone does not prove the chunks have arrived.
+- `loci.get_entities()` returns the active entities. Draw `x` and `y`. The last committed transform is mirrored in `server_x`, `server_y`, `server_vx` and `server_vy`. Velocities are in units per tick.
 - `loci.get_entities_by_blueprint(blueprint_name)`: Filters active entities by blueprint name.
 - `loci.get_entities_by_type(entity_type)`: Filters active entities by normalized type (`"player"`, `"npc"`, `"prop"`, `"projectile"`), sorted by `id`.
 - `loci.get_projectiles()`: Convenience helper returning all active projectile entities (`entity:is_projectile()`), sorted by `id`.
