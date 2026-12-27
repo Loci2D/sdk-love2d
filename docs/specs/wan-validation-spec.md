@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -145,7 +145,7 @@ For example, a residual of six world units at a reference speed of three world u
 
 **Recovery clocks.** Record `t_fault`, `t_detected`, `t_request` (first actual request), `t_link_restored` and `t_recovered` or terminal failure. Report detection and first-request delay relative to the fault, total outage `t_recovered − t_fault` and primary recovery time `t_recovered − t_link_restored`. For isolated loss use the scheduled drop as restoration. Natural recovery may have no request. Preserve that absence. Stop timing only on a usable atomic world for keyframes or complete expected geometry for obstacles. Require full and extended P95 ≤ 1 s and ≤ 1.5 s respectively. Keep D3's 5 s and six sends from each repair's own start across restoration. Record persistent outage as a separate bounded-failure test. Distinguish infrastructure failure from failed recovery.
 
-**Execution matrix.** Smoke and full each require all four combinations of Lua 5.1 and LuaJIT with `.proto` and `.pb`. Extended requires Lua 5.1 with `.proto` and LuaJIT with `.pb` at minimum for calibration and release, plus other combinations affected by changes to loaders or runtimes. Full is mandatory before implementation merge. Main totals multiply five profiles by G5 runs and required configurations. Budget separately for recovery, compatibility, saturation, additional scenarios and D5.5 real UDP runs.
+**Execution matrix.** Smoke and full each require all four combinations of Lua 5.1 and LuaJIT with `.proto` and `.pb`. Extended requires Lua 5.1 with `.proto` and LuaJIT with `.pb` at minimum for calibration and release, plus other combinations affected by changes to loaders or runtimes. Full is mandatory before implementation merge. Main totals multiply five profiles by G5 runs and required configurations. Budget separately for recovery, compatibility, saturation, additional scenarios and D5.5 real UDP runs. The ordinary sample minima below apply to the SDK reference scenario. Apply [WAN-03 feasibility and calibration](#feasibility-before-acceptance) to every scenario.
 
 | Suite | Measured time after warm-up | Nominal ticks at 30 Hz | Minimum ordinary samples per run | Minimum episodes per repair type and applicable profile/configuration | Main runs / simulated time |
 |---|---:|---:|---:|---|---|
@@ -214,7 +214,7 @@ Run the [20 PRC-01 cases](prediction-reconciliation-spec.md#sdk-review-prc-01-ac
 
 In R-05 `events.csv` correlate each sanitized commit and attempt with the estimated instant, containing interval, boundary, target, requested offset, capability, outcome, cause and charge. Separate exact anchors, required alignments, entered calls, completions, refusals and discarded work. In `telemetry.csv` retain work totals, unavailable durations by cause and physical error at the boundary against independent ground truth where available. Reconstruct the alignment and suffix independently. Reconcile counts, costs and distributions with `results.json` and `summary.md` within the existing limits.
 
-Alignment success rates are diagnostic. Preserve the full common-instant G3 residual before smoothing and the ordinary sample minimum (1,000 per full run). No zero imputation, subtraction of alignment error, duplicate samples for retries or retroactive coverage. Apply R-06.4 to eligible simulated time, counting overlapping outages once. For 115 fully eligible seconds, the initial LAN, light, nominal and adverse floors allow at most 1.15, 2.30, 5.75 and 11.50 seconds of unavailability respectively. Recompute from actual expected duration for other schedules. Missing required evidence is `INVALID`.
+Alignment success rates are diagnostic. Preserve the full common-instant G3 residual before smoothing and the applicable ordinary sample minimum (1,000 per Full reference run). No zero imputation, subtraction of alignment error, duplicate samples for retries or retroactive coverage. Apply R-06.4 to eligible simulated time, counting overlapping outages once. For 115 fully eligible seconds, the initial LAN, light, nominal and adverse floors allow at most 1.15, 2.30, 5.75 and 11.50 seconds of unavailability respectively. Recompute from actual expected duration for other schedules. Missing required evidence is `INVALID`.
 
 ### Gameplay rejection evidence
 
@@ -550,3 +550,104 @@ Before trusting a baseline or acceptance run, independently replay small known s
 | 22 · Simulator saturation | Exhaust link capacity unexpectedly. Require explicit infrastructure evidence and block acceptance. | WAN-02.6, WAN-02.7 |
 | 23 · Published UDP | Use the extracted package against v0.7.1 in single-room and RoomManager modes. Check source routing and independently observed effects. | WAN-02.1, WAN-02.8 |
 | 24 · Cross-game reuse | Change rate, scale and motion for the second generic model. Reuse the link and qualification controls without game-specific branches. | WAN-02.7, WAN-02.8 |
+
+## WAN-03 Sampling and eligibility
+
+**B.2, alternative 2 and policy 2.** A long period of active prediction can hide missed comparisons. A large sample count can hide long periods without prediction. Require the applicable absolute minimum, complete measurement of independently eligible commits, the applicable time coverage floor and intact evidence together. Keep the [R-06](#r-06-measurement-protocol) G3 limits, nearest-rank statistics, warm-up, suite durations and independent recovery populations.
+
+### Feasibility before acceptance
+
+Freeze the suite, profile, scenario, model, runtime, descriptor, seed, simulation rate, replication schedule and phase, measurement window, eligibility rules, forced events, exclusions and thresholds before the run. Check the maximum possible number of distinct ordinary comparisons against the approved minimum using the actual replication opportunities in that window. Account for planned inactivity and special events. Neither client frames nor nominal simulation ticks guarantee an opportunity. Reject an impossible configuration as `INVALID` before execution. A feasible upper bound does not guarantee sufficient measurements.
+
+| Reference suite | Measured after 5 s warm-up | Minimum ordinary samples | Example upper bound at 10 replications/s | Feasible at that bound with reference minimum |
+|---|---:|---:|---:|---|
+| Smoke | 25 s | 300 | 250 | No |
+| Full | 115 s | 1,000 | 1,150 | Yes |
+| Extended | 295 s | 3,000 | 2,950 | No |
+
+The example assumes one comparison per replication with no losses or exclusions. Keep the reference minima at 30 Hz. Other scenarios, including GEN7, must declare, calibrate, approve and freeze their own absolute minima and time coverage floors using the same evaluator. Initially retain 5 s of warm-up. Never derive a passing threshold from observations of the candidate. Keep functional and resource checks active during warm-up. Preserve the diagnostic scope of stress quality and time coverage, with mandatory evidence, applicable sample minima and correctness checks.
+
+### Independent populations
+
+Use one fixed post-warm-up measurement window per run. Match opportunities and observations by sanitized scope, generation and authoritative update identity. Retain the opportunity, receipt, commit and comparison times separately. Freeze window attribution before execution and reconcile boundary crossings explicitly. Never extend the window to recover missing samples.
+
+| Population | Counting rule |
+|---|---|
+| `N_expected` | Distinct authoritative replication opportunities from the frozen scenario and independent peer reference, before network loss. |
+| `N_committed` | Distinct new, valid, atomically applied authoritative updates matched to those opportunities. Reconcile unmatched traffic separately. |
+| `N_eligible` | Matched commits for which the independent reference requires an ordinary common-instant comparison under the session and prediction contracts. |
+| `N_measured` | Eligible commits with one valid physical comparison at that instant before smoothing, including genuine zero residuals. |
+
+Verify `0 ≤ N_measured ≤ N_eligible ≤ N_committed ≤ N_expected` by identity as well as by count. A missing required commit is observable against the peer and delivery evidence even if all remaining commits were measured. A wrongful SDK refusal, fallback or omission cannot excuse itself. Check expected behavior independently under [WAN-01](#evidence-authority-matrix).
+
+| Indicator | Computation and decision |
+|---|---|
+| Commit availability | `C_commit = 100 × N_committed / N_expected` is initially diagnostic by profile. Investigate delivery, assembly and application separately. Mandatory protocol violations still fail. |
+| Measurement completeness | `C_measurement = 100 × N_measured / N_eligible` must be 100% for mandatory ordinary comparisons. Compare exact identity sets and counts before rounding. |
+| Time coverage | `C_time = 100 × T_active_during_eligible / T_expected` uses independent simulated durations under R-06.4. Keep the reference floors of 99%, 98%, 95% and 90% for LAN, light, nominal and adverse respectively. Count the union of overlapping outages once. |
+
+Apply the absolute minimum to `N_measured` per required run. For example, 1,000 valid comparisons from 1,001 eligible commits meet the Full reference count but miss completeness. Conversely, 999 of 999 meet completeness but cannot support Full acceptance. Never report a zero denominator as zero error or 100% coverage. Mark a predeclared inapplicable metric unavailable. A missing required population or denominator blocks acceptance.
+
+### Eligibility matrix
+
+| Observation | Ordinary G3 sample | Independent treatment |
+|---|---|---|
+| New eligible commit with a valid common-instant comparison | One | Include the pre-smoothing residual even when exactly zero. |
+| Isolated fragment | None | Retain transport evidence. Only an atomic commit can qualify. |
+| Duplicate snapshot | None | Preserve duplication evidence without increasing commit counts. |
+| Stale tick | None | Check correct rejection. |
+| Warm-up commit | Outside the measured population | Retain evidence and enforce invariants. |
+| Predeclared teleport | Separate | Verify the scheduled displacement. |
+| Declared respawn or knockback | Separate | Validate the cause independently. |
+| Retry of the same commit | No extra sample | Charge work separately. Do not erase a missed obligation. |
+| Legitimately unavailable alignment | Unavailable | Record the independent cause and impact on time coverage. |
+| Legitimate authoritative fallback | Unavailable | Debit eligible unavailable time. |
+| SLC-02 suspension | Unavailable | Record cause and duration within independently eligible windows. |
+| Incompatible geometry | Unavailable | Apply PRCC-01 and track restoration separately. |
+| Required comparison omitted by the SDK | Missing, still eligible | Intact observations proving omission yield `FAIL`. |
+| Collector loses a required observation | Unproven | Compromised evidence yields `INVALID`. |
+| Comparison at different physical instants | Rejected | A proven SDK violation yields `FAIL`. |
+
+For each stage reconcile included and excluded identities with one primary disposition and all concurrent causes. Keep the same exclusion from reducing a population twice. Preserve overlapping durations by cause without summing them for total downtime. A later successful retry cannot retroactively credit availability. Do not pool ordinary measurements across seeds, profiles, scenarios, models, runtimes or descriptors. R-06.5 pooling applies only to its dedicated repair populations.
+
+In the four [R-05 artifacts](#r-05-evidence-integrity) correlate opportunities, commits, measurement obligations, exclusions and durations with the [WAN-02 trace](#frozen-directional-schedules). Recompute all counts, ratios and verdicts externally. Complete evidence of incorrect SDK behavior yields `FAIL` even when that behavior prevented a required comparison. Insufficient statistical evidence without a proven violation, an impossible configuration or compromised observation yields `INVALID`. Preserve observed defects when integrity also fails. Never select favorable retries, silently discard a seed or extend a run. Retain all attempts and apply R-06 change control for recalibration.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WAN-03.1 · Freeze | Fix the independent opportunity schedule, measured window, eligibility, special events and configuration before execution. |
+| WAN-03.2 · Minima | Retain reference sample minima. Approve scenario-specific calibration separately without changing the evaluator. |
+| WAN-03.3 · Feasibility | Check the maximum possible measured population at the configured replication cadence before each acceptance configuration. |
+| WAN-03.4 · Denominators | Reconcile four populations and assess commit availability, mandatory measurement completeness and eligible time independently. |
+| WAN-03.5 · Exclusions | Apply the eligibility matrix. Preserve causes, unavailable durations and valid zero values without double counting. |
+| WAN-03.6 · Isolation | Evaluate ordinary populations per run. Never compensate across seeds, profiles, models, scenarios, runtimes or descriptors. |
+| WAN-03.7 · Fixed trials | Prohibit automatic extension, selective repetition, hidden failures and post-hoc changes to the frozen configuration. |
+| WAN-03.8 · Classification | Use independent evidence to distinguish proven violations from insufficient proof, collector faults and invalid configuration. |
+
+### SDK review WAN-03 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Smoke below minimum | With 299 of 299 legitimate ordinary comparisons and no proven defect, reject insufficient evidence as `INVALID`. | WAN-03.2, WAN-03.8 |
+| 02 · Full boundary | Accept the count at 1,000 of 1,000. Reject a proven omission at 1,000 of 1,001 despite meeting the count. | WAN-03.2, WAN-03.4 |
+| 03 · Extended above minimum | Retain all 3,001 valid samples, including the last extreme. Apply quality gates to the complete population. | WAN-03.2, WAN-03.7 |
+| 04 · Empty required population | Reject a missing required denominator. Distinguish a declared inapplicable metric from empty required evidence. | WAN-03.4, WAN-03.8 |
+| 05 · Impossible 10 Hz run | Reject the illustrated Smoke and Extended configurations before starting. Show why Full is theoretically feasible. | WAN-03.1, WAN-03.3 |
+| 06 · Calibrated 10 Hz run | Exercise separately approved feasible minima with the same evaluator. Preserve the reference configuration. | WAN-03.2, WAN-03.3 |
+| 07 · High-rate run | At 60 replications/s verify up to 6,900 opportunities in 115 s. A sufficient count cannot excuse missing eligible measurements. | WAN-03.3, WAN-03.4 |
+| 08 · Different cadences | Vary replication independently of simulation and rendering. Use actual scheduled opportunities and check window crossings. | WAN-03.1, WAN-03.3 |
+| 09 · Warm-up | Verify both sides of the 5 s boundary. Exclude early quality samples while retaining early functional failures. | WAN-03.1, WAN-03.5 |
+| 10 · Forced movement | Separate declared teleports, respawns and knockback. Reject retrospective exclusion of an unexplained extreme. | WAN-03.1, WAN-03.5 |
+| 11 · Fragments and duplicates | Interleave incomplete assemblies, stale ticks and duplicates. Count one eligible atomic state once. | WAN-03.4, WAN-03.5 |
+| 12 · Same-commit retry | Repeat reconstruction. Preserve work and the original obligation without creating another sample or retroactive time. | WAN-03.4, WAN-03.5 |
+| 13 · Legitimate fallback | Verify independent justification and reduction in eligible active time without inserting zero residuals. | WAN-03.4, WAN-03.5 |
+| 14 · SLC-02 suspension | Continue authoritative commits while control is suspended. Check unavailable time against the original activity schedule. | WAN-03.4, WAN-03.5 |
+| 15 · Geometry mismatch | Combine incompatible geometry and another blocker. Record both causes and one union of unavailable time. | WAN-03.4, WAN-03.5 |
+| 16 · Missing alignment | Distinguish legitimately unavailable alignment from an SDK comparison at different instants. Fail the proven violation. | WAN-03.5, WAN-03.8 |
+| 17 · Missing SDK comparison | Keep the observer intact and omit an eligible comparison. Preserve the denominator and require `FAIL`. | WAN-03.4, WAN-03.8 |
+| 18 · Collector omission | Lose the observation in capture instead. Require `INVALID` and retain independently observed defects. | WAN-03.5, WAN-03.8 |
+| 19 · Denominator manipulation | Remove a hard interval or commit from the candidate denominator. Reconstruct independently and detect the violation. | WAN-03.1, WAN-03.4, WAN-03.8 |
+| 20 · Genuine zero | Count a verified zero residual and exclude an unavailable comparison from the error distribution. | WAN-03.4, WAN-03.5 |
+| 21 · Insufficient seed | Keep a deficient run visible among successful runs. Reject compensation from another seed, profile or configuration. | WAN-03.6, WAN-03.8 |
+| 22 · Automatic extension | Attempt to append samples or substitute a favorable retry after the cutoff. Reject the altered run and preserve the original. | WAN-03.6, WAN-03.7 |
+| 23 · Configuration drift | Change a frozen threshold or schedule. Invalidate the mismatched run and require approved recalibration before fresh acceptance. | WAN-03.1, WAN-03.7, WAN-03.8 |
+| 24 · Generic models | Exercise both models on required runtimes and descriptors with separately frozen inputs. Recompute counts and coverage independently for each run. | WAN-03.2, WAN-03.4, WAN-03.6 |
