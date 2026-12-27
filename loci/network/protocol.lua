@@ -1,155 +1,127 @@
--- ============================================================================
--- Loci2D - Protocol Encoding, Decoding, and Dispatching Module
--- Handles GamePacket encoding, ServerPacket decoding, and response routing.
--- ============================================================================
-
-local socket = require("socket")
-local modname = ... or "loci.network.protocol"
-local prefix = modname:match("^(.-)network%.protocol$") or "loci."
+-- Wire boundary. Every request has a distinct sequence, but only a successful
+-- handoff can create a response correlation. Responses never measure RTT.
+local prefix = (...):match("^(.-)network%.protocol$")
 local ids = require(prefix .. "uint64")
-local protocol_module = {}
+local contract = require(prefix .. "network.contract")
+local protocol = {}
 
-function protocol_module.encode_game_packet(pb, sequence_id, now_sec, intent_table)
-    if not pb then return nil end
-
-    local packet = {
-        sequence_id = sequence_id,
-        timestamp = math.floor(now_sec * 1000),
-        intent = intent_table
-    }
-
-    return pb.encode("loci2d.GamePacket", packet)
+function protocol.encode_game_packet(codec, sequence, now, intent, room, epoch)
+    return codec.encode("loci2d.GamePacket", {
+        sequence_id = sequence, timestamp = math.floor(now * 1000),
+        intent = intent, room_id = room, session_epoch = epoch,
+    })
 end
 
-function protocol_module.decode_server_packet(pb, data)
-    if not pb or not data then return false, nil end
-    return pcall(pb.decode, "loci2d.ServerPacket", data)
+function protocol.compute_simulated_delay(netcode)
+    local latency = math.max(0, netcode.simulate_latency or 0)
+    local jitter = math.max(0, netcode.simulate_jitter or 0)
+    if jitter == 0 then return latency end
+    return math.max(0, latency + (math.random() * 2 - 1) * jitter)
 end
 
-local function compute_simulated_delay(netcode)
-    if not netcode then return 0.0 end
-    local sim_latency = netcode.simulate_latency or 0.0
-    local sim_jitter = netcode.simulate_jitter or 0.0
-    if sim_latency < 0 then sim_latency = 0.0 end
-    if sim_jitter < 0 then sim_jitter = 0.0 end
-    if sim_latency <= 0 and sim_jitter <= 0 then
-        return 0.0
+function protocol.drop(netcode)
+    local loss = netcode.simulate_packet_loss or 0
+    return loss >= 1 or (loss > 0 and math.random() < loss)
+end
+
+function protocol.handoff(owner, item, now)
+    if item.gameplay and owner.state ~= "READY" then return false end
+    if item.join and item.sequence ~= owner.latest then return false end
+    if not owner.udp:send(item.data) then return false end
+    if item.join then
+        owner.pending = item.sequence
+    elseif item.gameplay then
+        local sent = owner.sent
+        if #sent == 256 then table.remove(sent, 1) end
+        sent[#sent+1] = { sequence = item.sequence, time = now }
     end
-    local offset = 0.0
-    if sim_jitter > 0 then
-        offset = (math.random() * 2.0 - 1.0) * sim_jitter
-    end
-    local delay = sim_latency + offset
-    if delay < 0 then delay = 0.0 end
-    return delay
+    return true
 end
-protocol_module.compute_simulated_delay = compute_simulated_delay
 
-function protocol_module.deliver_encoded_packet(ctx, data, now_sec)
-    if not ctx._udp or not data then return end
+function protocol.deliver_encoded_packet(owner, data, now, item)
+    item = item or {}
+    item.data = data
+    if protocol.drop(owner.netcode) then return end
+    local delay = protocol.compute_simulated_delay(owner.netcode)
+    if delay == 0 then return protocol.handoff(owner, item, now) end
+    item.deliver_at = now + delay
+    table.insert(owner.outbound, item)
+end
 
-    local loss_rate = (ctx.netcode and ctx.netcode.simulate_packet_loss) or 0.0
-    if loss_rate > 0 and (loss_rate >= 1.0 or math.random() < loss_rate) then
-        -- Intentionally dropped in synthetic uplink simulator
+function protocol.send_intent(ctx, owner, intent)
+    local gameplay = intent.move or intent.action
+    if gameplay and owner.state ~= "READY" then return false end
+    local sequence = ids.increment(ctx._sequence_id)
+    if not sequence then return false, "sequence_unavailable" end
+    local now = ctx._now()
+    local ok, data = pcall(protocol.encode_game_packet, owner.codec, sequence, now,
+        intent, owner.room, owner.epoch)
+    if not ok or not data then return false, "encode_failed" end
+
+    ctx._sequence_id = sequence
+    if intent.disconnect then
+        -- Best effort, bypass the simulator because the socket closes now.
+        owner.udp:send(data)
+    else
+        if intent.join then owner.latest = sequence end
+        protocol.deliver_encoded_packet(owner, data, now, {
+            sequence = sequence, join = intent.join ~= nil, gameplay = gameplay ~= nil,
+        })
+    end
+    return true
+end
+
+-- All scalar uint64 values have already crossed the checked codec adapter.
+-- A connected UDP socket filters the remote peer. The caller also supplies
+-- the owners that were eligible when this datagram entered the local queue.
+function protocol.decode_server_packet(codec, data)
+    local ok, packet = pcall(codec.decode, "loci2d.ServerPacket", data)
+    if not ok or not packet then return end
+    if packet.world_state then
+        local world = packet.world_state
+        if world.is_delta or (packet.sequence_id or 0) ~= (world.tick or 0) then return end
+        return packet
+    end
+    if packet.world_state_fragment or (packet.ack_movement_sequence_id or 0) ~= 0 then return end
+    local response = packet.response
+    if not response then return end -- No fragments, geometry or Pong effects in this slice.
+    if (packet.sequence_id or 0) ~= (response.sequence_id or 0)
+        or (packet.room_id or 0) ~= (response.room_id or 0)
+        or (packet.session_epoch or 0) ~= (response.session_epoch or 0) then return end
+    return packet
+end
+
+function protocol.in_scope(owner, packet)
+    return owner.room == (packet.room_id or 0) and owner.epoch == (packet.session_epoch or 0)
+end
+
+function protocol.classify(candidate, response)
+    if not candidate.pending or candidate.pending ~= response.sequence_id then return end
+    local room, epoch = response.room_id or 0, response.session_epoch or 0
+    local id, token = response.entity_id or 0, response.session_token or ""
+    local status = response.status or ""
+    if (room == 0) ~= (epoch == 0) then return end
+    if status:sub(1,9) == "rejected:" then
+        if room == 0 and id == 0 and token == "" then return nil, "join_rejected" end
         return
     end
-
-    local delay = compute_simulated_delay(ctx.netcode)
-    if delay > 0 then
-        local send_at = (now_sec or ctx._mock_time or socket.gettime()) + delay
-        if not ctx._delayed_outbound_queue then
-            ctx._delayed_outbound_queue = {}
-        end
-        table.insert(ctx._delayed_outbound_queue, {
-            deliver_at = send_at,
-            data = data
-        })
-    else
-        ctx._udp:send(data)
-    end
+    if (status ~= "joined" and status ~= "resumed") or token == "" then return end
+    if candidate.room ~= 0 and room ~= candidate.room then return end
+    if room == 0 and (id ~= 0 or candidate.invite ~= "") then return end
+    if id == 0 and candidate.policy == "strict" then return nil, "incompatible_server" end
+    if id ~= 0 then return "SCOPED_ID" end
+    return room == 0 and "LEGACY_UNSCOPED" or "SCOPED_NAME"
 end
 
-function protocol_module.send_intent(ctx, schema, intent_table)
-    local pb = schema.get_pb()
-    if not pb or not ctx._schema_loaded or not ctx._udp then return end
-
-    local sequence, err = ids.increment(ctx._sequence_id or 0)
-    if not sequence then return false, err end
-    ctx._sequence_id = sequence
-    local now_sec = ctx._mock_time or socket.gettime()
-
-    if not ctx._inflight_intents then
-        ctx._inflight_intents = {}
-    end
-    ctx._inflight_intents[ctx._sequence_id] = now_sec
-
-    local data = protocol_module.encode_game_packet(pb, ctx._sequence_id, now_sec, intent_table)
-    if data then
-        -- Send disconnect bypasses synthetic delay queue since socket closes immediately
-        if intent_table and intent_table.disconnect ~= nil then
-            ctx._udp:send(data)
-        else
-            protocol_module.deliver_encoded_packet(ctx, data, now_sec)
+function protocol.consume_rejection(active, sequence, now)
+    for i, sent in ipairs(active.sent) do
+        if sent.sequence == sequence then
+            table.remove(active.sent, i)
+            return now - sent.time < 2
         end
     end
+    return false
 end
 
-function protocol_module.dispatch_raw_packet(ctx, schema, data)
-    if not ctx._schema_loaded then return end
-    local pb = schema.get_pb()
-    if not pb then return end
-
-    local ok, packet = protocol_module.decode_server_packet(pb, data)
-    if ok and packet then
-        local now = ctx._mock_time or socket.gettime()
-
-        -- RTT Resolution via inflight intent sequence mapping
-        local ack_seq = (packet.response and packet.response.sequence_id) or packet.sequence_id
-        if ack_seq and ctx._inflight_intents and ctx._inflight_intents[ack_seq] then
-            local send_t = ctx._inflight_intents[ack_seq]
-            local rtt_ms = (now - send_t) * 1000.0
-            if rtt_ms >= 0 and rtt_ms < 5000 then
-                if ctx.network_stats then
-                    ctx.network_stats:record_rtt(rtt_ms)
-                end
-            end
-            ctx._inflight_intents[ack_seq] = nil
-        end
-
-        if packet.world_state then
-            ctx._handle_world_state(packet.world_state)
-        elseif packet.response then
-            ctx._handle_response(packet.response)
-        end
-    elseif not ok then
-        print("[Error] pb.decode failed: " .. tostring(packet))
-    end
-end
-
-function protocol_module.handle_response(ctx, resp)
-    if not resp then return end
-
-    if resp.session_token and resp.session_token ~= "" then
-        ctx._session_token = resp.session_token
-    end
-
-    if resp.status == "resumed" then
-        if ctx.my_entity_id == nil then
-            ctx._is_reconnecting = true
-        elseif ctx.on_reconnected then
-            pcall(ctx.on_reconnected, ctx.my_entity_id)
-        end
-    end
-
-    if resp.status then
-        local prefix = "rejected: "
-        if string.sub(resp.status, 1, string.len(prefix)) == prefix then
-            local reason = string.sub(resp.status, string.len(prefix) + 1)
-            if ctx.on_intent_rejected then
-                ctx.on_intent_rejected(reason)
-            end
-        end
-    end
-end
-
-return protocol_module
+protocol.movement_ack = contract.movement_ack
+return protocol

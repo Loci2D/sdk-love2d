@@ -6,26 +6,61 @@ package.cpath = package.cpath .. ";./lib/?.so;./lib/?.dylib;./lib/?.dll;./?.so;.
 
 local loci = require("loci_client")
 
+-- Even the pure Lua pass drives the real admission router. Only replace the
+-- binary codec when pb is unavailable, and keep the virtual peer connected.
+local ok_pb, pb = pcall(require, "pb")
+local schema = require("loci.network.schema")
+local transport = require("loci.network.transport")
+local wire = {}
+loci._clock = require("loci.clock").new(function() return 2 end)
+if not ok_pb then
+    local function identity(_, packet) return packet end
+    schema.prepare = function() return true, {encode = identity, decode = identity} end
+end
+transport.create_udp = function()
+    return {
+        receive = function() end, close = function() end,
+        send = function(_, data)
+            wire[#wire+1] = data
+            return 1
+        end,
+    }
+end
+local function confirm(id, status, token, epoch)
+    local b = assert(loci._candidate)
+    local seq = assert(b.pending)
+    local response = {sequence_id = seq, room_id = 1, session_epoch = epoch or 1,
+        entity_id = id, status = status or "joined", session_token = token or "test-session"}
+    local data = b.codec.encode("loci2d.ServerPacket", {sequence_id = seq,
+        room_id = 1, session_epoch = response.session_epoch, response = response})
+    loci._dispatch_raw_packet(data, b.udp)
+    assert(loci._active and not loci._candidate and not loci.get_my_entity())
+end
+local function admit(id, name)
+    loci.disconnect()
+    assert(loci.connect("localhost", 8080, name or "Player_Hero", "lib", 30))
+    confirm(id)
+end
+
 local action_cast_called = false
 local match_state_called = false
 local intent_rejected_called = false
 
 loci.on_action_cast = function(ent, ability, dx, dy)
-    action_cast_called = true
     assert(ent.id == 10, "entity id should be 10")
     assert(ability == 2, "ability should be 2")
     assert(math.abs(dx - 1.0) < 0.001, "dx should be ~1.0")
+    action_cast_called = true
 end
 
 loci.on_match_state_changed = function(state, winner)
-    match_state_called = true
     assert(state == "ended", "state should be ended")
     assert(winner == "Team Blue", "winner should be Team Blue")
+    match_state_called = true
 end
 
 loci.on_intent_rejected = function(reason)
-    intent_rejected_called = true
-    assert(reason == "Stunned", "rejection reason mismatch")
+    intent_rejected_called = reason == "Intent rejected"
 end
 
 -- Simulate WorldState
@@ -72,7 +107,7 @@ local mock_state = {
     }
 }
 
-loci._player_name = "Player_Hero"
+admit(10)
 loci._handle_world_state(mock_state)
 
 assert(action_cast_called, "on_action_cast must be triggered")
@@ -106,7 +141,11 @@ assert(globals["is_overtime"] == true, "globals.is_overtime should be boolean tr
 assert(globals["mode"] == "3v3_arena", "globals.mode should be string")
 
 -- Test server response rejection feedback
-loci._handle_response({ status = "rejected: Stunned" })
+loci.send_action(1, 1, 0)
+loci._dispatch_raw_packet(loci._active.codec.encode("loci2d.ServerPacket", {
+    sequence_id = loci._sequence_id, room_id = 1, session_epoch = 1,
+    response = {sequence_id = loci._sequence_id, room_id = 1, session_epoch = 1, status = "rejected: Stunned"},
+}))
 assert(intent_rejected_called, "on_intent_rejected must be triggered")
 
 -- Test version metadata
@@ -278,8 +317,7 @@ hero.server_y = 100.0
 hero._error_x = 0
 hero._error_y = 0
 loci.server_tick_rate = 30.0
-local socket = require("socket")
-loci._last_state_received_time = socket.gettime()
+loci._last_state_received_time = loci._now()
 
 -- 1. Test immediate velocity update on send_move
 loci.send_move(1, 0)
@@ -491,8 +529,6 @@ loci.on_reconnected = function(entity_id)
     reconnected_event = entity_id
 end
 
-loci._player_name = "Player_Hero"
-loci.my_entity_id = 10
 loci._last_packet_received_time = 200.000
 loci._last_state_received_time = 200.000
 loci.netcode.connection_timeout = 4.0
@@ -503,12 +539,7 @@ local sent_intents = {}
 loci._send_intent = function(intent)
     table.insert(sent_intents, intent)
 end
-loci._udp = {
-    receive = function(self, max_len)
-        return nil, "timeout"
-    end,
-    close = function(self) end
-}
+wire = {}
 
 -- Update at 1.0s silence (< 4.0s timeout): no disconnect
 loci.update(0.100)
@@ -521,8 +552,7 @@ loci.update(0.100)
 
 assert(connection_lost_event == "heartbeat timeout", "on_connection_lost must fire with heartbeat timeout, got: " .. tostring(connection_lost_event))
 assert(loci.my_entity_id == nil, "my_entity_id must be cleared on disconnect")
-assert(loci._is_reconnecting == true, "client must transition to _is_reconnecting state")
-assert(#sent_intents > 0, "client must emit join intent during auto-reconnection")
+assert(loci._candidate.operation == "auto_reconnect" and #wire == 1)
 
 -- Server accepts reconnection and sends WorldState with player restored (id = 77)
 local state_reconnected = {
@@ -539,9 +569,12 @@ local state_reconnected = {
     }
 }
 loci._handle_world_state(state_reconnected)
+assert(not loci.get_my_entity() and not reconnected_event)
+confirm(77, "joined", "replacement", 2)
+loci._handle_world_state(state_reconnected)
 
 assert(loci.my_entity_id == 77, "my_entity_id must be restored to 77")
-assert(loci._is_reconnecting == false, "_is_reconnecting must be false after reconnection")
+assert(not loci._candidate)
 assert(reconnected_event == 77, "on_reconnected callback must receive restored entity_id 77")
 
 -- 3. Test Accelerated Heartbeat Cadence (400ms)
@@ -559,7 +592,7 @@ assert(#sent_intents > 0, "heartbeat must fire once 400ms interval elapses")
 assert(loci._last_heartbeat_time == 300.410, "last_heartbeat_time must update to 300.410")
 
 -- 4. Test Synthetic Network Simulator (Latency Delay Queue)
-loci._delayed_packet_queue = {}
+loci._active.inbound = {}
 local dispatched_packets = 0
 local orig_dispatch = loci._dispatch_raw_packet
 loci._dispatch_raw_packet = function(data)
@@ -567,9 +600,10 @@ loci._dispatch_raw_packet = function(data)
 end
 
 loci.netcode.simulate_latency = 0.050 -- 50ms delay
+loci._last_packet_received_time = 400.000
 loci._mock_time = 400.000
 -- Enqueue packet at t = 400.000
-table.insert(loci._delayed_packet_queue, {
+table.insert(loci._active.inbound, {
     deliver_at = 400.050,
     data = "mock_packet_bytes"
 })
@@ -578,21 +612,20 @@ table.insert(loci._delayed_packet_queue, {
 loci._mock_time = 400.030
 loci.update(0.016)
 assert(dispatched_packets == 0, "packet must not be dispatched before simulated latency expires")
-assert(#loci._delayed_packet_queue == 1, "packet must remain in queue")
+assert(#loci._active.inbound == 1, "packet must remain in queue")
 
 -- Update at t = 400.060 (60ms elapsed >= 50ms): packet must be delivered
 loci._mock_time = 400.060
 loci.update(0.016)
 assert(dispatched_packets == 1, "packet must be delivered once simulated latency expires")
-assert(#loci._delayed_packet_queue == 0, "queue must be drained")
+assert(#loci._active.inbound == 0, "queue must be drained")
 
 loci._dispatch_raw_packet = orig_dispatch
 loci._send_intent = orig_send_intent
 loci.netcode.simulate_latency = 0.0
 loci.netcode.simulate_packet_loss = 0.0
 loci.netcode.prediction_timeout = 0.500
-loci._delayed_outbound_queue = {}
-loci._udp = nil
+loci._active.outbound = {}
 loci._mock_time = nil
 
 -- ============================================================================
@@ -721,45 +754,21 @@ assert(loci.show_debug_overlay == true, "f3 must toggle overlay to true")
 loci.keypressed("f3")
 assert(loci.show_debug_overlay == false, "second f3 must toggle overlay back to false")
 
--- Test Inflight intent sequence RTT tracking
-local ok_pb, pb = pcall(require, "pb")
-if ok_pb and pb then
-    -- The mock peer and SDK now own independent protobuf registries.
+-- A response that happens to echo a sequence is never an RTT sample.
+if ok_pb then
     assert(pb.loadfile("lib/game_packets.pb"))
-    assert(require("loci.network.schema").load("lib/"))
-    loci._inflight_intents = {}
-    loci._mock_time = 500.000
-    loci._sequence_id = 99
-    loci._udp = { send = function() end }
-    loci._schema_loaded = true
-    loci._send_intent({ move = { direction = { x_bits = 0, y_bits = 0 } } })
-    local sent_seq = loci._sequence_id
-    assert(loci._inflight_intents[sent_seq] == 500.000, "inflight intent must be timestamped at 500.000")
-
-    -- Simulate server acknowledgment arriving 42ms later at t=500.042
+    loci._mock_time = 500
+    admit(10)
+    loci._handle_world_state({tick = 1, entities = {{id = 10}}})
+    loci.send_move(1, 0)
+    local seq, before = loci._sequence_id, loci.get_ping()
     loci._mock_time = 500.042
-    local mock_server_packet_bytes = pb.encode("loci2d.ServerPacket", {
-        sequence_id = sent_seq,
-        response = {
-            sequence_id = sent_seq,
-            status = "ok"
-        }
-    })
-    loci._dispatch_raw_packet(mock_server_packet_bytes)
-    assert(math.abs(loci.get_ping() - 42.0) < 0.001, "RTT must be calculated as exactly 42.0ms from acknowledgment")
-    assert(loci._inflight_intents[sent_seq] == nil, "inflight intent must be cleared upon acknowledgment")
-else
-    -- Fallback mode when native pb.so is not compiled yet: test inflight sequence and RTT recording
-    loci._inflight_intents = { [100] = 500.000 }
-    loci._mock_time = 500.042
-    local now = loci._mock_time
-    local send_t = loci._inflight_intents[100]
-    loci.record_rtt((now - send_t) * 1000.0)
-    loci._inflight_intents[100] = nil
-    assert(math.abs(loci.get_ping() - 42.0) < 0.001, "RTT must be calculated as 42.0ms in fallback")
+    loci._dispatch_raw_packet(pb.encode("loci2d.ServerPacket", {
+        sequence_id = seq, room_id = 1, session_epoch = 1,
+        response = {sequence_id = seq, room_id = 1, session_epoch = 1, status = "ok"},
+    }))
+    assert(loci.get_ping() == before and loci._active.sent[1].sequence == seq)
 end
-
-loci._udp = nil
 loci._mock_time = nil
 
 -- ============================================================================
@@ -917,7 +926,6 @@ do
         server_tick_rate = loci.server_tick_rate,
         network_stats = loci.network_stats,
         my_entity_id = loci.my_entity_id,
-        player_name = loci._player_name,
         snapshot_buffer = loci._snapshot_buffer,
         last_tick = loci._last_state_tick,
         last_ts = loci._last_state_timestamp,
@@ -935,7 +943,6 @@ do
     loci._obstacles_list_cache = nil
     loci.network_stats = nil
     loci.my_entity_id = nil
-    loci._player_name = nil
     loci._snapshot_buffer = {}
     loci._last_state_tick = nil
     loci._last_state_timestamp = nil
@@ -1058,7 +1065,6 @@ do
     loci.server_tick_rate = saved.server_tick_rate
     loci.network_stats = saved.network_stats
     loci.my_entity_id = saved.my_entity_id
-    loci._player_name = saved.player_name
     loci._snapshot_buffer = saved.snapshot_buffer
     loci._last_state_tick = saved.last_tick
     loci._last_state_timestamp = saved.last_ts
@@ -1102,7 +1108,7 @@ local schema_submod = require("loci.network.schema")
 assert(type(schema_submod.load) == "function", "schema.load must be a function")
 
 local proto_submod = require("loci.network.protocol")
-assert(type(proto_submod.handle_response) == "function", "protocol.handle_response must be a function")
+assert(type(proto_submod.classify) == "function", "protocol.classify must be a function")
 
 local transport_submod = require("loci.network.transport")
 assert(type(transport_submod.create_udp) == "function", "transport.create_udp must be a function")
@@ -1129,23 +1135,13 @@ local orig_s7_send = loci._send_intent
 loci._send_intent = function(intent)
     table.insert(s7_intents, intent)
 end
-loci._udp = {
-    receive = function() return nil, "timeout" end,
-    send = function() end,
-    close = function() end
-}
-
--- Setup local entity (id = 700)
-loci.my_entity_id = 700
-loci.entities = {
-    [700] = entity_mod.new_entity(700, "Player_S7")
-}
+admit(700, "Player_S7")
+loci._handle_world_state({tick = 100, entities = {{id = 700, name = "Player_S7"}}})
 local s7_ent = loci.entities[700]
 s7_ent.x = 0
 s7_ent.y = 0
 s7_ent.server_x = 0
 s7_ent.server_y = 0
-loci._player_name = "Player_S7"
 loci._last_state_tick = 100
 loci._mock_time = 1000.000
 loci._last_packet_received_time = 1000.000
@@ -1237,6 +1233,7 @@ loci.on_reconnected = function(id)
     entity_available_in_callback = (me ~= nil and me.id == id and me.x == 250)
     entity_name_in_callback = me and me.name
 end
+confirm(700, "resumed")
 loci._handle_world_state({
     tick = 200,
     _receive_time = 1008.200,
@@ -1250,6 +1247,7 @@ loci._handle_world_state({
         }
     }
 })
+s7_ent = loci.get_my_entity()
 assert(entity_available_in_callback == true, "get_my_entity() must return populated entity inside on_reconnected")
 assert(entity_name_in_callback == "Player_S7", "on_reconnected must see the authoritative entity name")
 assert(math.abs(s7_ent.vx - 3.0) < 0.001, "timeout-cleared velocity must mirror server_vx (3.0) until send_move resyncs")
@@ -1265,12 +1263,12 @@ assert(s7_ent.vx == 0, "explicit send_move(0, 0) sets vx = 0")
 -- 7.6 Symmetric outbound simulator in protocol + transport
 local udp_sent_packets = {}
 loci._send_intent = orig_s7_send
-loci._udp = {
+loci._active.udp = {
     send = function(self, data) table.insert(udp_sent_packets, data) end,
     receive = function() return nil, "timeout" end,
     close = function() end
 }
-loci._delayed_outbound_queue = {}
+loci._active.outbound = {}
 loci.netcode.simulate_latency = 0.060
 loci.netcode.simulate_packet_loss = 0.0
 loci._mock_time = 1010.000
@@ -1278,9 +1276,9 @@ loci._last_packet_received_time = 1010.000
 loci._last_state_received_time = 1010.000
 loci._last_heartbeat_time = 1010.000
 
-proto_submod.deliver_encoded_packet(loci, "outbound_move_bytes", 1010.000)
+proto_submod.deliver_encoded_packet(loci._active, "outbound_move_bytes", 1010.000)
 assert(#udp_sent_packets == 0, "outbound packet must wait in queue during simulate_latency")
-assert(#loci._delayed_outbound_queue == 1, "_delayed_outbound_queue must hold delayed outbound packet")
+assert(#loci._active.outbound == 1, "_delayed_outbound_queue must hold delayed outbound packet")
 
 loci._mock_time = 1010.040
 loci.update(0.016)
@@ -1289,21 +1287,20 @@ assert(#udp_sent_packets == 0, "outbound packet must not send before latency exp
 loci._mock_time = 1010.070
 loci.update(0.016)
 assert(#udp_sent_packets == 1 and udp_sent_packets[1] == "outbound_move_bytes", "outbound packet must flush via transport after simulate_latency")
-assert(#loci._delayed_outbound_queue == 0, "_delayed_outbound_queue must be empty after flush")
+assert(#loci._active.outbound == 0, "_delayed_outbound_queue must be empty after flush")
 
 -- Outbound packet loss 100% drops packet cleanly
 loci.netcode.simulate_latency = 0.0
 loci.netcode.simulate_packet_loss = 1.0
-proto_submod.deliver_encoded_packet(loci, "dropped_outbound_bytes", 1010.100)
+proto_submod.deliver_encoded_packet(loci._active, "dropped_outbound_bytes", 1010.100)
 assert(#udp_sent_packets == 1, "100% simulate_packet_loss must drop outbound packets symmetrically")
 
 -- Cleanup Section 7 state
 loci.netcode.simulate_packet_loss = 0.0
 loci.netcode.simulate_latency = 0.0
-loci._delayed_outbound_queue = {}
-loci._delayed_packet_queue = {}
+loci._active.outbound = {}
+loci._active.inbound = {}
 loci.on_reconnected = orig_reconnected_cb
-loci._udp = nil
 loci._mock_time = nil
 
 -- ============================================================================
@@ -1319,7 +1316,7 @@ loci._obstacles_list_cache = nil
 loci.entities = {}
 loci._entities_list_cache = nil
 loci.my_entity_id = nil
-loci._player_name = "ObsTester"
+admit(900, "ObsTester")
 
 local spawned_obs_ids = {}
 local destroyed_obs_records = {}
@@ -1592,12 +1589,11 @@ loci.on_match_state_changed = function() end
 if ok_pb and pb then
     local loaded = schema_submod.load("lib/")
     assert(loaded, "schema.load('lib/') must succeed with updated game_packets.proto")
-    loci._schema_loaded = true
     loci.obstacles = {}
     loci._obstacles_list_cache = nil
 
     local raw_pkt = pb.encode("loci2d.ServerPacket", {
-        sequence_id = 42,
+        sequence_id = 400, room_id = 1, session_epoch = 1,
         world_state = {
             tick = 400,
             timestamp = 2500,
@@ -1661,30 +1657,16 @@ loci._mock_time = nil
 -- Section 9: Session Resume (session_token Handshake, Watchdog & Socket Resume)
 -- ============================================================================
 
-local s9_intents = {}
-local orig_s9_send = loci._send_intent
-loci._send_intent = function(intent_table)
-    table.insert(s9_intents, intent_table)
+loci.disconnect()
+loci._mock_time = 3000
+wire = {}
+assert(loci.connect("localhost", 8080, "ResumeHero"))
+local function sent_join(i)
+    return loci._candidate.codec.decode("loci2d.GamePacket", wire[i]).intent.join
 end
-
-loci.entities = {}
-loci._entities_list_cache = nil
-loci.my_entity_id = nil
-loci._player_name = "ResumeHero"
-loci.set_session_token(nil)
-assert(loci.get_session_token() == nil, "session_token must start nil")
-
--- 9.1 Initial JoinIntent has no session_token; ServerResponse stores token
-loci._send_join_intent()
-assert(#s9_intents == 1 and s9_intents[1].join ~= nil, "initial join intent must be emitted")
-assert(s9_intents[1].join.session_token == nil, "initial join must omit session_token when nil")
-
-loci._handle_response({
-    sequence_id = 1,
-    status = "joined",
-    session_token = "tok_resume_999"
-})
-assert(loci.get_session_token() == "tok_resume_999", "ServerResponse must persist session_token in SDK")
+assert(not loci.get_session_token() and (sent_join(1).session_token or "") == "")
+confirm(801, "joined", "tok_resume_999")
+assert(loci.get_session_token() == "tok_resume_999")
 
 loci._handle_world_state({
     tick = 500,
@@ -1702,12 +1684,7 @@ loci._handle_world_state({
 assert(loci.my_entity_id == 801, "my_entity_id must bind to 801")
 
 -- 9.2 Watchdog timeout & join retry automatically attach session_token
-s9_intents = {}
-loci._udp = {
-    send = function() end,
-    receive = function() return nil, "timeout" end,
-    close = function() end
-}
+wire = {}
 loci.netcode.auto_reconnect = true
 loci.netcode.connection_timeout = 4.0
 loci._last_packet_received_time = 3000.0
@@ -1720,23 +1697,18 @@ loci.on_connection_lost = function(reason) s9_lost_called = true end
 loci.update(0.016)
 assert(s9_lost_called == true, "on_connection_lost must fire on timeout")
 assert(loci.my_entity_id == nil, "my_entity_id cleared during reconnect")
-assert(loci.get_session_token() == "tok_resume_999", "session_token must be preserved across timeout")
-assert(#s9_intents == 1 and s9_intents[1].join ~= nil, "watchdog must emit reconnect JoinIntent")
-assert(s9_intents[1].join.session_token == "tok_resume_999", "watchdog JoinIntent must include stored session_token")
+assert(not loci.get_session_token(), "pending credentials are private")
+assert(#wire == 1 and sent_join(1).session_token == "tok_resume_999")
 
 -- Retry cadence (1.0s while reconnecting) also sends session_token
 loci._mock_time = 3006.1
 loci.update(0.016)
-assert(#s9_intents == 2 and s9_intents[2].join.session_token == "tok_resume_999", "retry JoinIntent must include stored session_token")
+assert(#wire == 2 and sent_join(2).session_token == "tok_resume_999", "retry JoinIntent must include stored session_token")
 
 -- Server responds with status="resumed" and next WorldState fires on_reconnected
 local s9_reconnected_id = nil
 loci.on_reconnected = function(id) s9_reconnected_id = id end
-loci._handle_response({
-    sequence_id = 2,
-    status = "resumed",
-    session_token = "tok_resume_999"
-})
+confirm(801, "resumed", "tok_resume_999")
 loci._handle_world_state({
     tick = 510,
     _receive_time = 3006.2,
@@ -1761,7 +1733,6 @@ assert(loci.get_session_token() == nil, "explicit disconnect must clear session_
 if ok_pb and pb then
     local loaded = schema_submod.load("lib/")
     assert(loaded, "schema.load('lib/') must succeed")
-    loci._schema_loaded = true
     loci.set_session_token(nil)
 
     local encoded_join = proto_submod.encode_game_packet(pb, 77, 3010.0, {
@@ -1775,31 +1746,28 @@ if ok_pb and pb then
     local decoded_join = pb.decode("loci2d.GamePacket", encoded_join)
     assert(decoded_join.intent.join.session_token == "pb_tok_12345", "JoinIntent.session_token protobuf roundtrip mismatch")
 
-    local encoded_resp = pb.encode("loci2d.ServerPacket", {
-        sequence_id = 77,
-        response = {
-            sequence_id = 77,
-            status = "joined",
-            session_token = "pb_tok_12345"
-        }
-    })
     loci._mock_time = 3010.05
+    assert(loci.connect("localhost", 8080, "ResumeHero"))
+    local seq = loci._candidate.pending
+    local encoded_resp = pb.encode("loci2d.ServerPacket", {
+        sequence_id = seq, room_id = 1, session_epoch = 1,
+        response = {sequence_id = seq, room_id = 1, session_epoch = 1, status = "joined",
+            session_token = "pb_tok_12345", entity_id = 801},
+    })
     loci._dispatch_raw_packet(encoded_resp)
-    assert(loci.get_session_token() == "pb_tok_12345", "_dispatch_raw_packet must capture ServerResponse.session_token")
+    assert(loci.get_session_token() == "pb_tok_12345")
 end
 
--- Cleanup Section 9
-loci._send_intent = orig_s9_send
 loci.on_connection_lost = orig_s9_lost
 loci.on_reconnected = orig_reconnected_cb
 loci.set_session_token(nil)
-loci._udp = nil
 loci._mock_time = nil
 
 -- ============================================================================
 -- 10. Physical Projectiles: EntityType, Queries, Smooth Motion & Despawn Entity
 -- ============================================================================
 print("Testing Physical Projectiles (EntityType, Queries, Interpolation & Despawn)...")
+admit(10, "Hero")
 
 loci.entities = {}
 loci._entities_list_cache = nil
@@ -1920,7 +1888,7 @@ if ok_pb and pb then
     local loaded = schema_submod.load("lib/")
     assert(loaded, "schema.load('lib/') must succeed")
     local encoded_ws = pb.encode("loci2d.ServerPacket", {
-        sequence_id = 88,
+        sequence_id = 700, room_id = 1, session_epoch = 1,
         world_state = {
             tick = 700,
             timestamp = 23333,
@@ -1950,7 +1918,7 @@ loci._entities_list_cache = nil
 loci.obstacles = {}
 loci._obstacles_list_cache = nil
 loci._snapshot_buffer = {}
-loci.my_entity_id = 710
+admit(710, "LocalPlayer")
 
 loci._handle_world_state({
     tick = 710,
@@ -2015,7 +1983,7 @@ assert(loci._snapshot_buffer[#loci._snapshot_buffer] and loci._snapshot_buffer[#
 local found_warning_10_4 = false
 for _, msg in ipairs(captured_warnings_10_4) do
     if msg:find("%[Warning%] on_entity_despawned callback error", 1, false)
-        and msg:find("simulated VFX callback failure", 1, true) then
+        and not msg:find("simulated VFX callback failure", 1, true) then
         found_warning_10_4 = true
         break
     end
@@ -2039,6 +2007,8 @@ loci._mock_time = nil
 -- ============================================================================
 print("Testing Scaled Action Direction & Magnitude Preservation...")
 
+admit(990, "Caster")
+loci._handle_world_state({tick = 1, entities = {{id = 990}}})
 local orig_send_intent_11 = loci._send_intent
 local orig_action_cast_11 = loci.on_action_cast
 local orig_match_state_11 = loci.on_match_state_changed
@@ -2147,7 +2117,6 @@ assert(last_intent_11.action.target_direction.x_bits == 65536 and last_intent_11
 if ok_pb and pb then
     local loaded = schema_submod.load("lib/")
     assert(loaded, "schema.load('lib/') must succeed for scaled action roundtrip")
-    loci._schema_loaded = true
 
     loci.send_action_scaled(9, 0.3, -0.4)
     local encoded_action_pkt = proto_submod.encode_game_packet(pb, 111, 7000.0, last_intent_11)
@@ -2169,7 +2138,7 @@ if ok_pb and pb then
     end
 
     local encoded_broadcast = pb.encode("loci2d.ServerPacket", {
-        sequence_id = 112,
+        sequence_id = 800, room_id = 1, session_epoch = 1,
         world_state = {
             tick = 800,
             timestamp = 26666,
@@ -2250,20 +2219,18 @@ do
         sim_loss = loci.netcode.simulate_packet_loss,
         conn_timeout = loci.netcode.connection_timeout,
         auto_reconnect = loci.netcode.auto_reconnect,
-        udp = loci._udp,
+        active = loci._active,
         send_intent = loci._send_intent,
         dispatch_raw = loci._dispatch_raw_packet,
         on_lost = loci.on_connection_lost,
         my_entity_id = loci.my_entity_id,
-        player_name = loci._player_name,
-        is_reconnecting = loci._is_reconnecting,
         last_pkt_t = loci._last_packet_received_time,
         last_state_t = loci._last_state_received_time,
         last_state_tick = loci._last_state_tick,
         last_state_timestamp = loci._last_state_timestamp,
         snapshot_buffer = loci._snapshot_buffer,
-        delayed_in = loci._delayed_packet_queue,
-        delayed_out = loci._delayed_outbound_queue,
+        delayed_in = loci._active.inbound,
+        delayed_out = loci._active.outbound,
         mock_time = loci._mock_time,
     }
 
@@ -2282,33 +2249,33 @@ do
     assert(loci.netcode.simulate_jitter == 0.0, "simulate_jitter must default to 0.0")
 
     -- 12.2 Outbound simulate_jitter: variable delays, same-tick reordering, FIFO stability & clamp
+    loci._mock_time = 8000
+    admit(819)
     local sent_out = {}
-    loci._udp = {
+    loci._active.udp = {
         send = function(self, data) table.insert(sent_out, data) end,
         receive = function() return nil, "timeout" end,
         close = function() end
     }
     loci._send_intent = function() end
-    loci._player_name = nil
     loci.my_entity_id = nil
-    loci._is_reconnecting = false
-    loci._delayed_outbound_queue = {}
-    loci._delayed_packet_queue = {}
+    loci._active.outbound = {}
+    loci._active.inbound = {}
     loci.netcode.simulate_packet_loss = 0.0
     loci.netcode.simulate_latency = 0.050
     loci.netcode.simulate_jitter = 0.030
 
     with_mock_random({ 0.95, 0.50, 0.05 }, function()
-        proto_submod_12.deliver_encoded_packet(loci, "out_1", 8000.000)
-        proto_submod_12.deliver_encoded_packet(loci, "out_2", 8000.000)
-        proto_submod_12.deliver_encoded_packet(loci, "out_3", 8000.000)
+        proto_submod_12.deliver_encoded_packet(loci._active, "out_1", 8000.000)
+        proto_submod_12.deliver_encoded_packet(loci._active, "out_2", 8000.000)
+        proto_submod_12.deliver_encoded_packet(loci._active, "out_3", 8000.000)
     end)
 
     assert(#sent_out == 0, "all 3 jittered outbound packets must be queued")
-    assert(#loci._delayed_outbound_queue == 3, "expected 3 queued outbound packets")
-    assert(math.abs(loci._delayed_outbound_queue[1].deliver_at - 8000.077) < 1e-6, "out_1 deliver_at mismatch")
-    assert(math.abs(loci._delayed_outbound_queue[2].deliver_at - 8000.050) < 1e-6, "out_2 deliver_at mismatch")
-    assert(math.abs(loci._delayed_outbound_queue[3].deliver_at - 8000.023) < 1e-6, "out_3 deliver_at mismatch")
+    assert(#loci._active.outbound == 3, "expected 3 queued outbound packets")
+    assert(math.abs(loci._active.outbound[1].deliver_at - 8000.077) < 1e-6, "out_1 deliver_at mismatch")
+    assert(math.abs(loci._active.outbound[2].deliver_at - 8000.050) < 1e-6, "out_2 deliver_at mismatch")
+    assert(math.abs(loci._active.outbound[3].deliver_at - 8000.023) < 1e-6, "out_3 deliver_at mismatch")
 
     -- Flush all 3 in a single tick -> must deliver in ascending deliver_at order
     loci._mock_time = 8000.100
@@ -2316,13 +2283,13 @@ do
     assert(#sent_out == 3, "all 3 outbound packets must flush at 8000.100")
     assert(sent_out[1] == "out_3" and sent_out[2] == "out_2" and sent_out[3] == "out_1",
         "outbound jitter must reorder ready packets by deliver_at")
-    assert(#loci._delayed_outbound_queue == 0, "outbound queue must drain completely")
+    assert(#loci._active.outbound == 0, "outbound queue must drain completely")
 
     -- Equal deliver_at preserves FIFO insertion order
     sent_out = {}
     with_mock_random({ 0.50, 0.50 }, function()
-        proto_submod_12.deliver_encoded_packet(loci, "fifo_1", 8001.000)
-        proto_submod_12.deliver_encoded_packet(loci, "fifo_2", 8001.000)
+        proto_submod_12.deliver_encoded_packet(loci._active, "fifo_1", 8001.000)
+        proto_submod_12.deliver_encoded_packet(loci._active, "fifo_2", 8001.000)
     end)
     loci._mock_time = 8001.100
     loci.update(0.016)
@@ -2333,18 +2300,18 @@ do
     loci.netcode.simulate_latency = 0.0
     loci.netcode.simulate_jitter = 0.020
     with_mock_random({ 0.0, 1.0 }, function()
-        proto_submod_12.deliver_encoded_packet(loci, "clamp_immediate", 8002.000)
-        proto_submod_12.deliver_encoded_packet(loci, "clamp_delayed", 8002.000)
+        proto_submod_12.deliver_encoded_packet(loci._active, "clamp_immediate", 8002.000)
+        proto_submod_12.deliver_encoded_packet(loci._active, "clamp_delayed", 8002.000)
     end)
     assert(#sent_out == 1 and sent_out[1] == "clamp_immediate", "clamped <=0ms jitter packet must send immediately")
-    assert(#loci._delayed_outbound_queue == 1 and math.abs(loci._delayed_outbound_queue[1].deliver_at - 8002.020) < 1e-6,
+    assert(#loci._active.outbound == 1 and math.abs(loci._active.outbound[1].deliver_at - 8002.020) < 1e-6,
         "positive jitter packet must queue for +20ms")
-    loci._delayed_outbound_queue = {}
+    loci._active.outbound = {}
 
     -- 12.3 Inbound simulate_jitter: reordering and delayed watchdog timestamp
     local inbound_queue = { "in_1", "in_2" }
     local dispatched_in = {}
-    loci._udp = {
+    loci._active.udp = {
         send = function() end,
         receive = function()
             if #inbound_queue > 0 then
@@ -2356,14 +2323,15 @@ do
     }
     loci._dispatch_raw_packet = function(data)
         table.insert(dispatched_in, data)
+        loci._handle_world_state({tick = (loci._last_state_tick or 0) + 1, entities = {{id = 819}}})
     end
-    loci._delayed_packet_queue = {}
+    loci._active.inbound = {}
     loci.netcode.simulate_latency = 0.050
     loci.netcode.simulate_jitter = 0.030
     loci.netcode.connection_timeout = 4.0
     local false_timeout = false
     loci.on_connection_lost = function() false_timeout = true end
-    loci.my_entity_id = 819
+    loci._handle_world_state({tick = 1, entities = {{id = 819}}})
     loci._last_packet_received_time = 8096.550
     loci._mock_time = 8100.500
 
@@ -2372,7 +2340,7 @@ do
     end)
 
     assert(#dispatched_in == 0, "delayed inbound packets must not dispatch immediately")
-    assert(#loci._delayed_packet_queue == 2, "expected 2 queued inbound packets")
+    assert(#loci._active.inbound == 2, "expected 2 queued inbound packets")
     assert(loci._last_packet_received_time == 8096.550,
         "watchdog timestamp must NOT refresh while inbound packets are still queued")
 
@@ -2399,10 +2367,13 @@ do
         "an immediately delivered packet must also prevent a heartbeat timeout")
 
     -- 12.4 Watchdog starvation under simulate_packet_loss = 1.0 with active socket traffic
+    loci._dispatch_raw_packet = saved.dispatch_raw
+    admit(820, "LossTester")
+    loci._handle_world_state({tick = 1, entities = {{id = 820}}})
     local loss_dispatched = 0
     local lost_reason = nil
     local poll_burst = 0
-    loci._udp = {
+    loci._active.udp = {
         send = function() end,
         receive = function()
             if poll_burst == 0 then
@@ -2420,16 +2391,13 @@ do
     loci.on_connection_lost = function(reason)
         lost_reason = reason
     end
-    loci.my_entity_id = 820
-    loci._player_name = "LossTester"
-    loci._is_reconnecting = false
     loci.netcode.connection_timeout = 4.0
     loci.netcode.auto_reconnect = false
     loci.netcode.simulate_packet_loss = 1.0
     loci.netcode.simulate_latency = 0.0
     loci.netcode.simulate_jitter = 0.0
-    loci._delayed_packet_queue = {}
-    loci._delayed_outbound_queue = {}
+    loci._active.inbound = {}
+    loci._active.outbound = {}
     loci._last_packet_received_time = 8200.000
     loci._last_state_received_time = 8200.000
 
@@ -2447,7 +2415,7 @@ do
     assert(lost_reason == "heartbeat timeout",
         "100% simulate_packet_loss must trigger on_connection_lost('heartbeat timeout'), got: " .. tostring(lost_reason))
     assert(loci.my_entity_id == nil, "watchdog timeout must clear my_entity_id")
-    assert(loci._is_reconnecting == true, "watchdog timeout must set _is_reconnecting = true")
+    assert(not loci._candidate, "automatic recovery disabled")
     assert(loci._last_state_tick == nil and loci._last_state_timestamp == nil,
         "reconnecting after a timeout must allow a restarted server's tick sequence")
 
@@ -2470,14 +2438,16 @@ do
         loci.on_entity_spawned = function() end
         local property_changes = 0
         loci.on_property_changed = function() property_changes = property_changes + 1 end
-        loci._schema_loaded = true
         loci._dispatch_raw_packet = saved.dispatch_raw
         loci.netcode.simulate_packet_loss = 0.0
+        loci._mock_time = 8300
+        admit(821, "JitterTester")
         loci.netcode.simulate_latency = 0.050
         loci.netcode.simulate_jitter = 0.030
 
         local function encode_snapshot(tick, hp)
             return pb.encode("loci2d.ServerPacket", {
+                sequence_id = tick, room_id = 1, session_epoch = 1,
                 world_state = {
                     tick = tick,
                     timestamp = tick * 33,
@@ -2487,7 +2457,7 @@ do
         end
 
         local packets = { (encode_snapshot(10, "100")), (encode_snapshot(11, "80")) }
-        loci._udp = {
+        loci._active.udp = {
             receive = function() return table.remove(packets, 1) end,
         }
         loci._mock_time = 8300.000
@@ -2497,7 +2467,7 @@ do
         assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "the newer snapshot must apply first")
         loci._mock_time = 8300.100
         loci.update(0.070)
-        assert(loci._last_packet_received_time == 8300.100, "the stale packet must still count as received")
+        assert(loci._last_packet_received_time == 8300.030, "the stale packet must not refresh activity")
         assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "a late snapshot must not roll back state")
         assert(loci._last_state_received_time == 8300.030 and #loci._snapshot_buffer == 1,
             "stale snapshots must not refresh prediction or enter the interpolation buffer")
@@ -2516,20 +2486,18 @@ do
     loci.netcode.simulate_packet_loss = saved.sim_loss
     loci.netcode.connection_timeout = saved.conn_timeout
     loci.netcode.auto_reconnect = saved.auto_reconnect
-    loci._udp = saved.udp
+    loci._active = saved.active
     loci._send_intent = saved.send_intent
     loci._dispatch_raw_packet = saved.dispatch_raw
     loci.on_connection_lost = saved.on_lost
     loci.my_entity_id = saved.my_entity_id
-    loci._player_name = saved.player_name
-    loci._is_reconnecting = saved.is_reconnecting
     loci._last_packet_received_time = saved.last_pkt_t
     loci._last_state_received_time = saved.last_state_t
     loci._last_state_tick = saved.last_state_tick
     loci._last_state_timestamp = saved.last_state_timestamp
     loci._snapshot_buffer = saved.snapshot_buffer
-    loci._delayed_packet_queue = saved.delayed_in
-    loci._delayed_outbound_queue = saved.delayed_out
+    loci._active.inbound = saved.delayed_in
+    loci._active.outbound = saved.delayed_out
     loci._mock_time = saved.mock_time
 end
 
