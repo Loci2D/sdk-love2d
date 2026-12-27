@@ -248,6 +248,8 @@ Apply [WANC-02 precedence](wan-validation-spec.md#precedence-and-dependencies) t
 
 For [WANC-03](wan-validation-spec.md#functional-configurations), bind each session trace to the planned runtime, descriptor and mask. Verify the actual modules and negotiated behavior in every attempt. Keep logical QA identities separate from room, epoch, entity and request correlation. Reconstruct the transitions leading to a selected recovery with sanitized references. Never copy credentials into the manifest or evidence.
 
+Apply [WANC-04 sufficiency checks](wan-validation-spec.md#sufficiency-and-qualification) before reinterpreting transitions. Verify actual sends, exact scope, event order, deadline ties and independent consumer observations. A healthy observer proving a missing callback establishes a functional failure. A collector that missed a suspension before assigning ordinals invalidates the affected proof even with a continuous series. Requalify capture and repeat dependent executions.
+
 A missing baseline triggers `request_keyframe = true` only when the corresponding feature is enabled. Share the D3.7 budgets across both sockets per SDK instance. Measure Lua heap separately from payload.
 
 | Requirement | Implementation boundary and evidence |

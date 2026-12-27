@@ -6,7 +6,7 @@
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 
-[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability) · [WANC-02](#wanc-02-verdict-hierarchy) · [WANC-03](#wanc-03-experiment-candidate-and-execution-identity)
+[D5](#d5-wan-acceptance) · [R-05](#r-05-evidence-integrity) · [R-06](#r-06-measurement-protocol) · [WAN-01](#wan-01-independent-evaluation) · [WAN-02](#wan-02-reproducible-network-simulation) · [WAN-03](#wan-03-sampling-and-eligibility) · [WAN-04](#wan-04-controlled-recovery-episodes) · [WAN-05](#wan-05-execution-and-promotion) · [WANC-01](#wanc-01-validation-applicability) · [WANC-02](#wanc-02-verdict-hierarchy) · [WANC-03](#wanc-03-experiment-candidate-and-execution-identity) · [WANC-04](#wanc-04-requalification-and-evidence-reuse)
 
 Requirement and matrix identifiers belong to the SDK review. Server review numbers are local to the linked server documents. Acceptance cases describe work to verify during implementation.
 
@@ -841,7 +841,7 @@ Publish the verified summary before the final suite results. The caller must det
 
 ### Evidence reuse and distribution
 
-Track both provenance and the identity of content relevant to each obligation. Compare actual inputs and retained evidence before reuse. A new commit alone neither establishes equivalence nor demonstrates a behavior change. Use conservative invalidation. Rerun the entire corresponding battery whenever the dependency boundary is uncertain. No automatic fine-grained impact analyzer is required.
+Track both provenance and the identity of content relevant to each obligation. Compare actual inputs and retained evidence before reuse. A new commit alone neither establishes equivalence nor demonstrates a behavior change. Use conservative invalidation. Rerun the entire corresponding battery whenever the dependency boundary is uncertain. Use the [WANC-04 impact assessment](#change-assessment-and-actions) and verify [sufficiency and qualification](#sufficiency-and-qualification) before relying on corrected decisions. No automatic fine-grained impact analyzer is required.
 
 | Change | Required action |
 |---|---|
@@ -1191,7 +1191,7 @@ For 100 otherwise valid Full keyframe repairs, 94 at 300 ms and six at 1,500 ms 
 | `suite-results.json` | Population results, references to immutable run evidence, independent findings and suite decision |
 | `suite-summary.md` | Failures, missing proof, legitimate exclusions, unmet gates and promotion decision |
 
-Follow [R-05 finalization](#r-05-evidence-integrity) and [WAN-05 suite publication](#suite-artifacts-and-verdicts). Never reopen a finalized run to insert a later aggregate or change its verdict. Represent absent or inconsistent completion in the supervisor's reconciliation even when no local report exists. No additional population files are required. Only the supervisor may authorize promotion after a complete applicable suite passes, qualification remains valid and the actual candidate and distribution correspond. A passing run alone has no promotion authority.
+Follow [R-05 finalization](#r-05-evidence-integrity) and [WAN-05 suite publication](#suite-artifacts-and-verdicts). Never reopen a finalized run to insert a later aggregate or change its verdict. Publish [derived decisions](#derived-decisions-and-provenance) separately with references to the original sources. Represent absent or inconsistent completion in the supervisor's reconciliation even when no local report exists. No additional population files are required. Only the supervisor may authorize promotion after a complete applicable suite passes, qualification remains valid and the actual candidate and distribution correspond. A passing run alone has no promotion authority.
 
 | Requirement | Implementation boundary and evidence |
 |---|---|
@@ -1293,7 +1293,7 @@ Bind each observation to experiment, candidate, execution and logical obligation
 
 | Mode | Selection and authority |
 |---|---|
-| `ACCEPTANCE` | Execute the full frozen set for the applicable stage. Only the supervisor can authorize promotion under WAN-05 and WANC-02. |
+| `ACCEPTANCE` | Account for the full frozen set for the applicable stage through required execution and explicitly permitted [evidence reuse](#wanc-04-requalification-and-evidence-reuse). Only the supervisor can authorize promotion under WAN-05 and WANC-02. |
 | `REPRODUCTION` | Reference the original experiment, candidate, execution and selected run or episode IDs. Restore required initial state, trace prefix and causal context. Preserve the full original obligation set separately from the selected subset. |
 | `COMPARISON` | Run shared frozen obligations against distinct candidates, linking executions and reporting differences separately. For D5.1 compare only genuinely shared baseline capabilities and measurements. |
 
@@ -1379,3 +1379,120 @@ Compare functional records by meaning, independently of CSV or JSON formatting a
 | 22 · Diagnostic difference | Change host timing and paths while preserving controlled observations and limits. Allow equivalent functional results. | WANC-03.7 |
 | 23 · Functional divergence | Under equivalent conditions detect an altered decision, deadline tie or physical result beyond tolerance. Keep both outcomes. | WANC-03.3, WANC-03.7 |
 | 24 · Independent reconstruction | Recompute content IDs from frozen sources and verify execution uniqueness, obligation links, provenance and actual package. Block reuse on insufficient identity. | WANC-03.1, WANC-03.5, WANC-03.8 |
+
+## WANC-04 Requalification and evidence reuse
+
+**B.2, cumulative sufficiency alternative 2 and immutable derived decisions policy B.** An evaluator can select the wrong rank from intact durations. A collector can omit an event before assigning ordinals and still produce a gap-free series. Recomputing the first result is possible. Recomputing the second cannot supply a lost observation. Apply the [WAN-05 change rules](#evidence-reuse-and-distribution) to the actual effect of a change across all dependent obligations.
+
+### Change assessment and actions
+
+Record the defect or change, old and new component versions, the evidence supporting the impact boundary, affected configurations, obligations, populations and downstream decisions. Freeze the affected set and action before inspecting corrected results. A manual assessment is sufficient. No automatic dependency analyzer is required.
+
+| Impact dimension | Determine whether the change can affect |
+|---|---|
+| Execution | Stimuli, clocks, scheduling, network effects, effective environment or SDK behavior |
+| Capture | Independent observation points, event coverage, ordering, precision, storage or publication of primary evidence |
+| Interpretation | Reconstruction, per-criterion calculations, numerical comparisons or classification from preserved observations |
+| Consolidation | Obligation membership checks, dependency propagation, aggregation, reporting or promotion decisions |
+
+Assess all four dimensions even within one component. For each dependency apply the strongest required action below, in increasing order. Include the necessary downstream calculations and supervisor checks. A change to a runner that influences the simulated clock reaches execution even if it also fixes a report.
+
+| Action | Required work |
+|---|---|
+| `REUSE` | Verify relevant content, origin, functional equivalence, qualification and retained proof. Recheck distribution separately. |
+| `RECONSOLIDATE` | Rebuild the affected derived reports and suite decision from trustworthy existing results under the original membership and rules. |
+| `REEVALUATE` | Recompute affected criteria from sufficient original observations, then reconsolidate every dependent result. |
+| `RERUN` | Repeat the affected execution work under the approved contract with qualified tools. Apply the full applicable acceptance gate. |
+| `NEW_ACCEPTANCE` | Freeze the revised experiment, apply [R-06](#r-06-measurement-protocol) change control and recalibration where required, and collect fresh blind acceptance evidence. |
+
+These actions describe work on evidence within the [WANC-03 modes](#logical-obligations-and-selective-execution). They add no execution mode or verdict. An acceptance decision must account for the complete frozen set. No action upgrades calibration, reproduction or comparison into acceptance.
+
+### Invalidation matrix
+
+| Change or finding | Minimum action | Boundary and escalation |
+|---|---|---|
+| Editorial change outside evidence | `REUSE` | Verify unchanged functional contents and check affected packaging. |
+| Derived report formatting | `RECONSOLIDATE` | Regenerate separately from verified results. Preserve all originals. |
+| Supervisor aggregation bug | `RECONSOLIDATE` | Reconcile actual IDs and counts against the original manifest. Missing executions require `RERUN`. |
+| P95 rank implementation error | `REEVALUATE` | Recompute the whole affected population from original observations under the same approved rule. |
+| Physical formula implementation error | `REEVALUATE` | Require original states, times, model inputs and tolerances sufficient to implement the existing specification. |
+| ACK interpretation error | `REEVALUATE` | Require independent evidence of sends, scope, ordering and qualifying authoritative commits. |
+| Lost identifier precision in capture | `RERUN` | A rounded value cannot establish an exact identity. |
+| Collector omitted required events | `RERUN` | Invalidate affected capture and dependent decisions even with continuous ordinals. |
+| Required observation point changed | `RERUN` | Obtain the required observations. Check capture neutrality again. |
+| Simulated clock error | `RERUN` | Repeat dependent executions after qualifying clock behavior and tie ordering. |
+| Loss or delay applied incorrectly | `RERUN` | Requalify the simulator and repeat dependent runs with the intended frozen schedule. |
+| Functional SDK correction | `RERUN` | Bind affected behaviors and dependencies to the new candidate. Never relabel the old observations. |
+| Acceptance threshold changed | `NEW_ACCEPTANCE` | Preserve prior results, rationale and approval. Apply recalibration and fresh acceptance rules. |
+| Experimental methodology changed | `NEW_ACCEPTANCE` | A revised definition of a metric changes the contract even if the new value can be computed offline. |
+| Scenario or workload changed | `NEW_ACCEPTANCE` | Recheck feasibility and freeze the new required populations. |
+| Unknown impact | `RERUN` | Repeat the entire corresponding battery. Require `NEW_ACCEPTANCE` if the contract changed or continuity cannot be established. |
+
+For evidence format changes verify that the original source remains readable and that all required meanings, precision, presence and order survive conversion. Apply the same impact rules to the converter. Compatibility with a file format alone is insufficient. Preserve [WAN-05](#evidence-reuse-and-distribution) obligations for descriptors, native dependencies, reference server and actual package.
+
+### Sufficiency and qualification
+
+All eight checks are independent and cumulative for an authoritative reevaluation. Verify the same conditions for the inputs used by reconsolidation. For reuse establish equivalence for every relevant dependency. A defective derived calculation may be replaced in a new decision only when the trusted inputs below it have been verified independently.
+
+| Check | Required proof |
+|---|---|
+| Identity | Match the original experiment, candidate and source execution references to verified contents and logical IDs. |
+| Configuration | Verify actual runtime, descriptor, native dependencies, configuration and applicable capability behavior. |
+| Integrity | Verify immutable required sources, provenance, independent counts, publication and readback. Isolate the specific defective derivation. |
+| Completeness | Reconcile every required obligation, attempt and original population member. Include prior failures and legitimate frozen exclusions. |
+| Independence | Reconstruct the criterion from authoritative sources independently of the disputed value or SDK claim. |
+| Precision | Preserve exact identifiers, units, timestamps, causal ordering and required numerical precision. |
+| Qualification | Bind the corrected version to successful relevant controls, including a valid counterpart and a specific regression that detects the original defect. |
+| Methodology | Keep approved criteria, limits, eligibility, population boundaries and aggregation rules fixed. |
+
+Repeat applicable [WAN-01 controls](#evaluator-negative-controls) and [WAN-02 qualification](#simulator-qualification) before relying on a corrected component. For capture changes verify independent event counts and unchanged controlled behavior with capture on and off. For the supervisor challenge missing and duplicate IDs alongside a complete valid manifest. Check the expected cause as well as the verdict. A failed qualification blocks dependent acceptance under [WANC-02](#precedence-and-dependencies). A later qualification cannot validate a defective simulation or replace missing primary data.
+
+If sufficiency fails, report the cause and block promotion. A diagnostic recalculation can help explain the defect. Obtain the missing proof through the applicable stronger action. Reprocess the entire affected scope regardless of prior verdict. Invalidate all decisions depending on the faulty input while retaining independently established findings.
+
+### Derived decisions and provenance
+
+Give each new QA invocation a fresh `execution_id` and isolated outputs. Keep the original experiment and candidate for reevaluation. Reference source execution IDs and logical obligations explicitly, including the original capture when following a chain of derived decisions. Reading an existing result creates no new sample. Never count a derived decision as another episode, attempt at the physical workload or independent population member.
+
+Use the existing [seven artifact roles](#immutable-publication-and-promotion). Freeze the change assessment, selected action, tool versions, source references, expected membership and qualification requirements in the new `suite-manifest.json`. Preserve the original run files and suite files. Reference verified original series instead of fabricating a new capture. Publish any regenerated run reports under the new execution root, bound to their source series. Record qualification results, checks, original and derived decisions, causes and dependency links in `suite-results.json` and explain the change in `suite-summary.md`. Apply the existing publication order, completion checks, exclusive writes and sanitization. No fourth primary identity or additional mandatory artifact role is required.
+
+For example, 95 keyframe recoveries at 300 ms and five at 1,500 ms give a Full nearest-rank P95 of 300 ms. An evaluator using position 96 reports 1,500 ms and can record `FAIL` against the 1 s gate. Preserve that historical report. After identifying the rank bug, requalify the evaluator and recompute all 100 observations and all other affected populations, including previous passes. The corrected population can pass. Only the supervisor may authorize promotion after verifying the complete derived decision, valid qualifications, candidate correspondence, distribution and all remaining gates. A valid independent SDK failure still blocks promotion. Lost observations cannot be repaired by editing a verdict.
+
+| Requirement | Implementation boundary and evidence |
+|---|---|
+| WANC-04.1 · Qualification | Requalify corrected tools with applicable controls, a targeted defect and a valid counterpart before trusting dependent results. |
+| WANC-04.2 · Impact | Record versions, four impact dimensions, affected scope and strongest required action before processing corrected outcomes. |
+| WANC-04.3 · Immutability | Publish linked, isolated derived decisions and retain source evidence, findings and verdicts unchanged. |
+| WANC-04.4 · Selection | Process all affected obligations and populations regardless of prior outcome. Prevent selective retries and double counting. |
+| WANC-04.5 · Sufficiency | Prove all eight conditions. Distinguish incorrect interpretation from unavailable, corrupted or incomplete observations. |
+| WANC-04.6 · Dependencies | Recompute dependent decisions and retain independent findings under WANC-02 precedence. |
+| WANC-04.7 · Authority | Keep diagnostics separate. Require supervisor verification of the complete applicable acceptance set and distribution. |
+| WANC-04.8 · Uncertainty | Repeat the corresponding battery when impact is uncertain. Apply new acceptance and recalibration rules to changed contracts. |
+
+### SDK review WANC-04 acceptance matrix
+
+| Case | Required observation | Coverage |
+|---|---|---|
+| 01 · Editorial change | Verify unchanged functional inputs and retain valid behavioral evidence. Recheck affected distribution contents. | WANC-04.2, WANC-04.7 |
+| 02 · Equivalent merge | Tie verified content to new provenance and refuse a package substitution under the same version. | WANC-04.2, WANC-04.7 |
+| 03 · Operational change | Change host paths or worker count. Confirm functional equivalence and isolation before reuse. | WANC-04.2, WANC-04.5 |
+| 04 · Insufficient identity | Remove the candidate content reference. Block reuse and require fresh proof even with a matching branch. | WANC-04.5, WANC-04.8 |
+| 05 · P95 repair | Reproduce the rank 96 defect, qualify rank 95 and recompute the full population. Retain the historical failure. | WANC-04.1, WANC-04.3, WANC-04.4 |
+| 06 · Physical formula | Recompute the prescribed distance at common instants using complete original states and frozen tolerances. | WANC-04.2, WANC-04.5 |
+| 07 · ACK semantics | Reconstruct the original send, scoped ACK and commit independently. Detect an incorrect retirement despite the old verdict. | WANC-04.5, WANC-04.6 |
+| 08 · Insufficient observations | Supply only a summary or a compatible schema lacking a required source. Block authoritative reevaluation. | WANC-04.5, WANC-04.7 |
+| 09 · Missing event | Drop a suspension before ordinal assignment. Detect it independently and repeat dependent runs after qualification. | WANC-04.1, WANC-04.5 |
+| 10 · Broken ordinals | Corrupt required sequence continuity. Reject affected capture and prevent silent renumbering. | WANC-04.3, WANC-04.5 |
+| 11 · Lost precision | Collapse adjacent uint64 identifiers during capture. Require fresh execution despite consistent aggregate counts. | WANC-04.5, WANC-04.8 |
+| 12 · Clock defect | Alter simulated deadline ordering in the executor. Requalify and repeat dependent work. | WANC-04.1, WANC-04.2 |
+| 13 · Ignored population | Omit a complete frozen population from aggregation. Requalify the supervisor and reconsolidate all original members. | WANC-04.1, WANC-04.6 |
+| 14 · Absent population | Establish that required runs never occurred. Block reconsolidation as a remedy and require acceptance execution. | WANC-04.5, WANC-04.7 |
+| 15 · Duplicate member | Substitute one ID for another. Detect the missing obligation despite equal counts and reject duplicate credit. | WANC-04.4, WANC-04.6 |
+| 16 · Propagation | Invalidate every decision depending on lost evidence while retaining an independent SDK failure. | WANC-04.6, WANC-04.7 |
+| 17 · Immutable original | Derive a corrected decision. Verify unchanged source bytes, reports, causes and historical verdicts. | WANC-04.3 |
+| 18 · Source linkage | Follow a second derived decision back to its actual capture. Verify distinct execution IDs and unchanged sample counts. | WANC-04.3, WANC-04.4 |
+| 19 · Selective reevaluation | Recalculate only prior failures or substitute a diagnostic pass. Block promotion until the entire affected scope is addressed. | WANC-04.4, WANC-04.7 |
+| 20 · Missing qualification | Omit the positive counterpart or miss the injected defect. Block dependent acceptance even if the new evaluator reports success. | WANC-04.1, WANC-04.7 |
+| 21 · Threshold revision | Change the gate after inspecting results. Preserve prior evidence and require approval, calibration controls and new blind acceptance. | WANC-04.3, WANC-04.8 |
+| 22 · Methodology revision | Change the metric definition while retaining all observations. Require a new experiment despite offline computability. | WANC-04.2, WANC-04.8 |
+| 23 · Simulator correction | Correct an applied fault under the same frozen schedule. Requalify and rerun dependent work without changing the intended experiment. | WANC-04.1, WANC-04.2 |
+| 24 · Unknown dependency | Fail to bound the impact. Repeat the corresponding battery and require new acceptance when contract continuity is unproven. | WANC-04.2, WANC-04.8 |
