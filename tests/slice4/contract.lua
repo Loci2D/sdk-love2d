@@ -521,3 +521,80 @@ for _,p in ipairs(requests("ping")) do
     request_time=p.at
 end
 print("PASS PRC-03 last release, failed handoff and idle ACK without a player")
+
+-- P1-01 (part A): same-epoch auto_reconnect after old obstacle repair deadline elapsed.
+reset(3)
+sdk.netcode.auto_reconnect = true
+apply(world(1,nil,0))
+time = 1
+apply(world(2,nil,2))
+chunk(2,0,2,{{id=10}})
+assert(a.geometry.pending and a.geometry.pending.repair.deadline == 6)
+step(5.5) -- watchdog=5.0 < obstacle deadline=6.0 -> auto_reconnect
+assert(not sdk._active and sdk._candidate and sdk._candidate.operation == "auto_reconnect")
+local old_obs_requests = #requests("obstacle_sync")
+time = 7 -- past old repair deadline 6.0
+confirm(9)
+assert(a.geometry.pending and a.geometry.pending.version == 2)
+assert(a.geometry.pending.repair.deadline == 12 and a.geometry.pending.repair.sends == 0)
+step(7) -- must survive and send a fresh ObstacleSyncRequest
+assert(sdk._active == a and #failures == 1 and failures[1] == "lost")
+assert(#requests("obstacle_sync") == old_obs_requests + 1 and a.geometry.pending.repair.sends == 1)
+-- Re-delivered chunk 0/2 must not grant fresh transport activity credit (SL-01 novelty preserved).
+time = 7.2
+chunk(2,0,2,{{id=10}})
+assert(activity() == 7)
+-- Chunk 1/2 completes recovery.
+time = 7.3
+chunk(2,1,2,{{id=11}})
+assert(not a.geometry.pending and sdk.obstacles[10] and sdk.obstacles[11] and activity() == 7.3)
+
+-- P1-01 (part B): same-epoch resume after burning all 6 obstacle repair sends before loss.
+reset(3)
+sdk.netcode.auto_reconnect = true
+apply(world(1,nil,0))
+time = 1
+apply(world(2,nil,3))
+for _, t in ipairs({1, 1.25, 1.75, 2.75, 3.75, 4.75}) do
+    step(t)
+end
+assert(a.geometry.pending.repair.sends == 6 and a.geometry.pending.repair.deadline == 6)
+step(5.0) -- watchdog=5.0 -> auto_reconnect
+assert(not sdk._active and sdk._candidate)
+local req_before_resume = #requests("obstacle_sync")
+time = 5.5
+confirm(9)
+assert(a.geometry.pending.repair.sends == 0 and a.geometry.pending.repair.deadline == 10.5)
+step(5.5)
+assert(sdk._active == a and a.geometry.pending.repair.sends == 1)
+assert(#requests("obstacle_sync") == req_before_resume + 1)
+
+-- P1-02: align ObstacleSyncChunk validation with validate_world (uint64 id, valid/unique properties).
+reset(3)
+apply(world(1,nil,0))
+time = 1
+chunk(1,0,1,{{id=10,blueprint="w",properties={{key="k",value="1"},{key="k",value="2"}}}})
+chunk(1,0,1,{{id=10,blueprint="w",properties={{value="a"},{value="b"}}}})
+assert(geometry.chunk(a,{obstacles_version=1,chunk_count=1,obstacles={{id=-1}}},64,1) == nil)
+assert(geometry.chunk(a,{obstacles_version=1,chunk_count=1,obstacles={{id=10,properties={"bad"}}}},64,1) == nil)
+assert(activity() == 0 and not a.geometry.pending and not next(sdk.obstacles))
+
+-- P2-01: protocol.handoff rejects active-owner send after obstacle repair deadline.
+reset(3)
+apply(world(1,nil,0))
+time = 1
+apply(world(2,nil,2))
+time = 3.5
+apply(world(3,nil,2))
+time = 5.98
+apply(world(4,nil,2))
+sdk.netcode.simulate_latency = .05
+sdk.send_move(1,0)
+local move_item
+for _, it in ipairs(a.outbound) do if it.kind == "move" then move_item = it end end
+assert(move_item and a.watchdog > 6 and a.geometry.pending.repair.deadline == 6)
+local sent_moves = #requests("move")
+time = 6.05
+assert(require("loci.network.protocol").handoff(a, move_item, time) == false)
+assert(#requests("move") == sent_moves)
+print("PASS Slice 4 review regressions (P1-01, P1-02, P2-01)")

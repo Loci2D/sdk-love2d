@@ -31,7 +31,8 @@ function protocol.handoff(owner, item, now)
     local ctx = owner.ctx
     if owner ~= ctx._active and owner ~= ctx._candidate then return false end
     if owner == ctx._active and (now >= owner.watchdog
-        or (owner.sync_deadline and now >= owner.sync_deadline)) then return false end
+        or (owner.sync_deadline and now >= owner.sync_deadline)
+        or (owner.geometry and owner.geometry.pending and now >= owner.geometry.pending.repair.deadline)) then return false end
     if item.gameplay and (not protocol.playable(owner) or item.revision ~= owner.revision
         or (item.kind == "move" and item.decision ~= owner.decision)) then return false end
     if item.stall_stop and (owner ~= ctx._active or owner.unsafe

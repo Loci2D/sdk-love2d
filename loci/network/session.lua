@@ -270,7 +270,7 @@ local function promote(ctx, b, response, profile, now)
     ctx._last_state_tick = tick
     if old then discard_world(old) end
     snapshots.reset(a, same and known)
-    geometry.reset(a, same and known)
+    geometry.reset(a, same and known, now)
     if a.geometry.live then
         local restored = a.codec.decode("loci2d.WorldState", a.geometry.live.payload)
         ctx._apply_obstacles(restored.obstacles or {})

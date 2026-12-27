@@ -12,12 +12,31 @@ local function newer(v, current)
         (current == 0 or (v-current) % 4294967295 < 2147483647)
 end
 
-function geometry.reset(a, previous)
+local function valid_properties(props)
+    local keys = {}
+    for _, prop in ipairs(props or {}) do
+        if type(prop) ~= "table" then return false end
+        local key = prop.key == nil and "" or prop.key
+        if type(key) ~= "string" or keys[key] then return false end
+        keys[key] = true
+    end
+    return true
+end
+
+function geometry.reset(a, previous, now)
     local old = previous and previous.geometry
     local g = {history={}, bytes=0, continuity=old and old.continuity or {}}
     a.geometry = g
     if old and a.versioned and previous.versioned then
-        g.live, g.pending = old.live, old.pending
+        g.live = old.live
+        if old.pending then
+            local seen = {}
+            for k, v in pairs(old.pending.seen) do seen[k] = v end
+            g.pending = {
+                version = old.pending.version, parts = {}, size = 0, bytes = 0,
+                ids = {}, seen = seen, repair = repair.start(now or 0, 0),
+            }
+        end
     end
 end
 
@@ -118,8 +137,10 @@ function geometry.chunk(a, chunk, bytes, now)
     if count > 256 or (p and p.bytes or 0) + bytes > 300*1024 then return "overflow" end
     local seen = {}
     for _, raw in ipairs(list) do
-        local id = raw.id or 0
-        if seen[id] or (p and p.ids[id]) then return end
+        if type(raw) ~= "table" then return end
+        local id = ids.normalize(raw.id or 0)
+        if not id or seen[id] or (p and p.ids[id]) then return end
+        if not valid_properties(raw.properties) then return end
         seen[id] = true
     end
     p = p or begin(g, v, now, .25)
