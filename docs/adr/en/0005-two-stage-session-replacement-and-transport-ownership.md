@@ -30,7 +30,7 @@ At the same time, games consume the SDK through a single module-level interface.
 
 ## Consequences
 
-- **Positive:** Failed or rejected replacements leave the active session untouched and playable.
+- **Positive:** Failed or rejected replacements leave the active session untouched and playable as long as it remains remotely valid under its own watchdog (note that a server-accepted rebind whose reply is lost can already have invalidated the old address remotely).
 - **Positive:** Existing single-instance game integrations require no structural refactor to benefit from safe session replacement.
 - **Negative / Trade-offs:** Internal transport code must track per-owner sockets, credentials, timers, and generations and verify cleanup on replacement, failure, and disconnect.
 

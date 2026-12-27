@@ -14,7 +14,7 @@ Requirement and matrix identifiers belong to the SDK review. Server review numbe
 
 Option B separates mandatory correctness, empirical thresholds and diagnostics. The implementation must satisfy the contractual limits from the outset. Calibrate the initial empirical thresholds below, document any changes with evidence and obtain approval before freezing the acceptance configuration. All measurements and test results remain pending.
 
-**G1 · Functional correctness.** Require 100% of the existing SDK suite and K1–K8 to pass. Fail on any wrong identity, cross-room or cross-epoch contamination, partial snapshot commit, tick or ACK regression, incorrect or repeated callback, replay of consumed input, credential disclosure, runtime failure or breach of decisions 2–4. Exercise these guarantees throughout the applicable fault scenarios, including stress.
+**G1 · Functional correctness.** Require 100% of the existing SDK suite (migrating legacy fixtures that relied on unconfirmed snapshot restore, uncorrelated credential acceptance, or monkey-patching global `math.random()` to match the new admission and ADR 0009 contracts while preserving full coverage) and K1–K8 to pass. Fail on any wrong identity, cross-room or cross-epoch contamination, partial snapshot commit, tick or ACK regression, incorrect or repeated callback, replay of consumed input, credential disclosure, runtime failure or breach of decisions 2–4. Exercise these guarantees throughout the applicable fault scenarios, including stress.
 
 For the [SL-02 cases](session-lifecycle-spec.md#sdk-review-sl-02-acceptance-matrix) use a generic change-only consumer. In R-05 evidence distinguish requests to resample from actual fresh sends, safety stops and SDK retries. Record revision changes by local observation ordinal without exporting opaque values. Include recovery within one update and across updates. Reserve Arena integration for Block 3.
 
@@ -777,14 +777,14 @@ Preserve G5. Qualification covers WAN-01 evaluator controls and WAN-02 simulator
 |---|---|---|---|---|
 | Infrastructure qualification | On relevant changes, valid before use | Required | Required | Valid evidence |
 | Unit tests and contracts | Required | Required | Required | Valid evidence |
-| Smoke | Required in development CI | Required | Required | Valid evidence |
+| Smoke | Required once mask 3, repairs and both scenarios exist (predeclared slice contracts earlier) | Required | Required | Valid evidence |
 | Full | On demand | Required before merge | Run or verify reusable evidence | Valid evidence |
 | Extended | On demand | According to impact | Required | Valid evidence |
 | Real UDP integration | On demand | Required | Required | Valid evidence |
 | K1–K8 | Applicable cases | All required | All required | Valid evidence |
 | Extracted package | On demand | Required | Required | Verified correspondence |
 
-Full may run when the PR is ready for final review. Recheck evidence after later changes. Documentation-only planning does not trigger implementation gates. Promotion requires evidence for the exact applicable candidate and a fresh correspondence check before publication. Keep calibration separate from blind acceptance. A qualifying calibration exercise cannot supply a blind result.
+Full may run when the PR is ready for final review. Recheck evidence after later changes. Documentation-only planning does not trigger implementation gates. Promotion requires evidence for the exact applicable candidate and a fresh correspondence check before publication. Keep calibration separate from blind acceptance. A qualifying calibration exercise cannot supply a blind result. Intermediate development slices (slices 1–4 before mask 3 repairs and the custom model are available) predeclare and run their applicable contract, unit, descriptor and K1–K7 checks in development CI; full Smoke becomes mandatory in development CI as soon as both scenarios and repair paths land (from slice 5 onward) and remains mandatory for the implementation PR to develop and release preparation.
 
 | Runtime and descriptor | Smoke | Full | Extended minimum |
 |---|---|---|---|

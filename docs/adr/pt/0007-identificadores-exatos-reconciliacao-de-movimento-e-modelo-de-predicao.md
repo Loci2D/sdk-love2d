@@ -24,7 +24,7 @@ Além disso, números Lua não representam valores completos `uint64` sem perda 
 
 ### 2. Reconciliação temporal e separação visual
 - **Retirada por ACK de movimento:** Retirar envios pendentes de movimento estritamente por confirmações validadas de movimento, inclusive comandos consumidos e recusados pela lógica autoritativa do servidor. ACKs de snapshot e correlação de `Pong` permanecem separados.
-- **Separação entre tempo de envio, passo e snapshot:** Rastrear envios reais, intervalos locais simulados e estimativas de instante por snapshot usando diferenças exatas de tick e a taxa da sala. Reaplicar o sufixo elegível não confirmado sobre o estado autoritativo antes da suavização; suportar hook opcional `align(state, delta_seconds, context)` no modelo quando um tick do servidor cair entre passos locais. Manter a retenção do histórico independente do horizonte de extrapolação.
+- **Separação entre tempo de envio, passo e snapshot:** Rastrear envios reais, intervalos locais simulados e estimativas de instante de snapshot por vínculo usando diferenças exatas de tick e a taxa da sala. Reaplicar o sufixo elegível não confirmado sobre o estado autoritativo antes da suavização; suportar hook opcional `align(state, delta_seconds, context)` no modelo quando um tick do servidor cair entre passos locais. Manter a retenção do histórico independente do horizonte de extrapolação.
 - **Física vs. apresentação:** Em modos com reaplicação, aplicar correções físicas autoritativas imediatamente e suavizar apenas o deslocamento visual (`x`/`y` posição apresentada; `vx`/`vy` velocidade física por tick). Descartar o deslocamento visual ao perder continuidade visual.
 
 ### 3. Handlers ao vivo vs. modelo customizado reproduzível

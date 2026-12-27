@@ -30,7 +30,7 @@ Ao mesmo tempo, os jogos consomem o SDK por uma única interface de módulo. Sub
 
 ## Consequências
 
-- **Positivo:** Substituições falhas ou rejeitadas mantêm a sessão ativa intacta e jogável.
+- **Positivo:** Substituições falhas ou rejeitadas mantêm a sessão ativa intacta e jogável enquanto ela permanecer válida remotamente sob seu próprio watchdog (um rebind aceito pelo servidor cuja resposta se perca pode já ter invalidado o endereço antigo remotamente).
 - **Positivo:** Integrações existentes baseadas em instância única não precisam de refatoração estrutural para obter substituição segura.
 - **Negativo / Compromissos:** O código interno de transporte precisa rastrear sockets, credenciais, temporizadores e gerações por proprietário e verificar a limpeza em substituições, falhas e desconexões.
 
