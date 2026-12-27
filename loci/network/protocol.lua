@@ -4,6 +4,8 @@ local modname = ... or "loci.network.protocol"
 local prefix = modname:match("^(.-)network%.protocol$") or "loci."
 local ids = require(prefix .. "uint64")
 local contract = require(prefix .. "network.contract")
+local simulator = require(prefix .. "network.simulator")
+local movement = require(prefix .. "network.sequence")
 local protocol = {}
 
 function protocol.encode_game_packet(codec, sequence, now, intent, room, epoch)
@@ -13,28 +15,38 @@ function protocol.encode_game_packet(codec, sequence, now, intent, room, epoch)
     })
 end
 
-function protocol.compute_simulated_delay(netcode)
-    local latency = math.max(0, netcode.simulate_latency or 0)
-    local jitter = math.max(0, netcode.simulate_jitter or 0)
-    if jitter == 0 then return latency end
-    return math.max(0, latency + (math.random() * 2 - 1) * jitter)
+function protocol.prune(a, now)
+    while a.sent[1] and now >= a.sent[1].time + 2 do table.remove(a.sent, 1) end
 end
 
-function protocol.drop(netcode)
-    local loss = netcode.simulate_packet_loss or 0
-    return loss >= 1 or (loss > 0 and math.random() < loss)
+function protocol.playable(a)
+    return a and a.ctx._active == a and a.state == "READY" and not a.unsafe
+        and not a.needs_floor and a.revision and a.ctx.my_entity_id == a.id
+        and a.ctx.entities[a.id] ~= nil
 end
 
 function protocol.handoff(owner, item, now)
-    if item.gameplay and owner.state ~= "READY" then return false end
-    if item.join and item.sequence ~= owner.latest then return false end
+    local ctx = owner.ctx
+    if owner ~= ctx._active and owner ~= ctx._candidate then return false end
+    if owner == ctx._active and (now >= owner.watchdog
+        or (owner.sync_deadline and now >= owner.sync_deadline)) then return false end
+    if item.gameplay and (not protocol.playable(owner) or item.revision ~= owner.revision
+        or (item.kind == "move" and item.decision ~= owner.decision)) then return false end
+    if item.join and (item.sequence ~= owner.latest or now >= owner.deadline) then return false end
     if not owner.udp:send(item.data) then return false end
     if item.join then
-        owner.pending = item.sequence
+        owner.pending, owner.dispatched = item.sequence, now
+    elseif item.ping and owner.epoch ~= 0 then
+        local pings = owner.pings
+        if #pings == 32 then table.remove(pings, 1) end
+        pings[#pings+1] = {sequence = item.sequence, timestamp = item.timestamp, time = now}
     elseif item.gameplay then
+        protocol.prune(owner, now)
         local sent = owner.sent
         if #sent == 256 then table.remove(sent, 1) end
-        sent[#sent+1] = { sequence = item.sequence, time = now }
+        sent[#sent+1] = {sequence = item.sequence, time = now, kind = item.kind,
+            decision = item.decision, udp = owner.udp}
+        if item.kind == "move" then movement.sent(owner, item.sequence) end
     end
     return true
 end
@@ -42,16 +54,16 @@ end
 function protocol.deliver_encoded_packet(owner, data, now, item)
     item = item or {}
     item.data = data
-    if protocol.drop(owner.netcode) then return end
-    local delay = protocol.compute_simulated_delay(owner.netcode)
+    if simulator.drop(owner.netcode) then return end
+    local delay = simulator.delay(owner.netcode)
     if delay == 0 then return protocol.handoff(owner, item, now) end
     item.deliver_at = now + delay
-    table.insert(owner.outbound, item)
+    return simulator.enqueue(owner.ctx, owner, "outbound", item)
 end
 
 function protocol.send_intent(ctx, owner, intent)
     local gameplay = intent.move or intent.action
-    if gameplay and owner.state ~= "READY" then return false end
+    if gameplay and not protocol.playable(owner) then return false end
     local sequence = ids.increment(ctx._sequence_id)
     if not sequence then return false, "sequence_unavailable" end
     local now = ctx._now()
@@ -67,6 +79,9 @@ function protocol.send_intent(ctx, owner, intent)
         if intent.join then owner.latest = sequence end
         protocol.deliver_encoded_packet(owner, data, now, {
             sequence = sequence, join = intent.join ~= nil, gameplay = gameplay ~= nil,
+            ping = intent.ping ~= nil, timestamp = math.floor(now * 1000),
+            revision = gameplay and owner.revision, decision = intent.move and owner.decision,
+            kind = intent.move and "move" or intent.action and "action",
         })
     end
     return true
@@ -85,8 +100,12 @@ function protocol.decode_server_packet(codec, data)
         return packet
     end
     if packet.world_state_fragment or (packet.ack_movement_sequence_id or 0) ~= 0 then return end
+    if packet.pong then
+        if packet.sequence_id and packet.sequence_id == packet.pong.client_sequence_id then return packet end
+        return
+    end
     local response = packet.response
-    if not response then return end -- No fragments, geometry or Pong effects in this slice.
+    if not response then return end
     if (packet.sequence_id or 0) ~= (response.sequence_id or 0)
         or (packet.room_id or 0) ~= (response.room_id or 0)
         or (packet.session_epoch or 0) ~= (response.session_epoch or 0) then return end
@@ -116,13 +135,24 @@ function protocol.classify(candidate, response)
 end
 
 function protocol.consume_rejection(active, sequence, now)
+    protocol.prune(active, now)
     for i, sent in ipairs(active.sent) do
-        if sent.sequence == sequence then
+        if sent.sequence == sequence and sent.udp == active.udp then
             table.remove(active.sent, i)
-            return now - sent.time < 2
+            return sent
         end
     end
     return false
+end
+
+function protocol.consume_pong(a, pong, received, processed)
+    for i, ping in ipairs(a.pings) do
+        if ping.sequence == pong.client_sequence_id and ping.timestamp == (pong.client_timestamp or 0) then
+            table.remove(a.pings, i)
+            return {sequence = ping.sequence, sent = ping.time, received = received,
+                processed = processed, tick = pong.server_tick or 0, hold_us = pong.server_hold_us or 0}
+        end
+    end
 end
 
 protocol.movement_ack = contract.movement_ack

@@ -405,13 +405,15 @@ apply(a,30,{player(10)})
 for i = 1, 260 do
     loci.send_move(1,0)
     advance(.01)
+    -- A live legacy peer must keep committing worlds under R-01.
+    if i % 40 == 0 then apply(a,30+i,{player(10)}) end
 end
 assert(loci.get_my_entity().id == 10 and last().room_id == 0 and last().session_epoch == 0)
 assert(loci.resume_with(options({compatibility="legacy"})))
 a = accept(loci._candidate,0,0,0,secret,"resumed")
 apply(a,30,{player(10)})
 blocked()
-apply(a,31,{player(10)})
+apply(a,271,{player(10)})
 assert(#restored == 4 and loci.get_my_entity().id == 10)
 b = start({compatibility="legacy",access_token=invite})
 deliver(b,response(b.pending,0,0,0,secret))

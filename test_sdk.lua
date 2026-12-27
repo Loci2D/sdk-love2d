@@ -26,6 +26,15 @@ transport.create_udp = function()
         end,
     }
 end
+-- Baseline unit scenarios jump between independent virtual time origins.
+local function seed_activity(at)
+    loci._last_packet_received_time = at
+    loci._active.watchdog = at + loci.netcode.connection_timeout
+end
+local function seed_world(at)
+    seed_activity(at)
+    loci._active.committed, loci._last_state_received_time = at, at
+end
 local function confirm(id, status, token, epoch)
     local b = assert(loci._candidate)
     local seq = assert(b.pending)
@@ -317,7 +326,7 @@ hero.server_y = 100.0
 hero._error_x = 0
 hero._error_y = 0
 loci.server_tick_rate = 30.0
-loci._last_state_received_time = loci._now()
+seed_world(loci._now())
 
 -- 1. Test immediate velocity update on send_move
 loci.send_move(1, 0)
@@ -512,6 +521,8 @@ local state_horizon_recover = {
 loci._handle_world_state(state_horizon_recover)
 assert(loci._last_state_received_time == 100.600, "state receive time updated to 100.600")
 
+-- A stall invalidates the old direction. Resample held input on restoration.
+loci.send_move(1, 0)
 -- Move again at t = 100.650 (50ms after recovery): prediction resumes!
 loci._mock_time = 100.650
 loci.update(0.050)
@@ -529,8 +540,7 @@ loci.on_reconnected = function(entity_id)
     reconnected_event = entity_id
 end
 
-loci._last_packet_received_time = 200.000
-loci._last_state_received_time = 200.000
+seed_world(200.000)
 loci.netcode.connection_timeout = 4.0
 loci._mock_time = 201.000
 
@@ -544,7 +554,7 @@ wire = {}
 -- Update at 1.0s silence (< 4.0s timeout): no disconnect
 loci.update(0.100)
 assert(connection_lost_event == nil, "connection must not be lost at 1.0s silence")
-assert(loci.my_entity_id == 10, "my_entity_id must still be 10")
+assert(not loci.get_my_entity() and loci._active.id == 10, "stall hides control but retains identity")
 
 -- Fast forward to 204.500 (4.5s silence > 4.0s timeout): Watchdog triggers disconnect & auto-reconnect
 loci._mock_time = 204.500
@@ -580,8 +590,8 @@ assert(reconnected_event == 77, "on_reconnected callback must receive restored e
 -- 3. Test Accelerated Heartbeat Cadence (400ms)
 assert(loci.netcode.heartbeat_interval == 0.400, "heartbeat_interval must default to 0.400s")
 sent_intents = {}
+seed_world(300.000)
 loci._last_heartbeat_time = 300.000
-loci._last_packet_received_time = 300.000
 loci._mock_time = 300.350 -- 350ms elapsed (< 400ms)
 loci.update(0.016)
 assert(#sent_intents == 0, "heartbeat must not fire before 400ms elapsed")
@@ -600,7 +610,7 @@ loci._dispatch_raw_packet = function(data)
 end
 
 loci.netcode.simulate_latency = 0.050 -- 50ms delay
-loci._last_packet_received_time = 400.000
+seed_world(400.000)
 loci._mock_time = 400.000
 -- Enqueue packet at t = 400.000
 table.insert(loci._active.inbound, {
@@ -756,7 +766,9 @@ assert(loci.show_debug_overlay == false, "second f3 must toggle overlay back to 
 
 -- A response that happens to echo a sequence is never an RTT sample.
 if ok_pb then
-    assert(pb.loadfile("lib/game_packets.pb"))
+    local loaded, peer = schema.prepare("lib")
+    assert(loaded)
+    pb = peer
     loci._mock_time = 500
     admit(10)
     loci._handle_world_state({tick = 1, entities = {{id = 10}}})
@@ -1144,8 +1156,7 @@ s7_ent.server_x = 0
 s7_ent.server_y = 0
 loci._last_state_tick = 100
 loci._mock_time = 1000.000
-loci._last_packet_received_time = 1000.000
-loci._last_state_received_time = 1000.000
+seed_world(1000.000)
 loci._last_heartbeat_time = 1000.000
 loci._active_move_dx = 0
 loci._active_move_dy = 0
@@ -1170,7 +1181,7 @@ assert(#s7_intents == 2 and s7_intents[2].move ~= nil, "keepalive must resend ac
 -- 7.2 CC-aware keepalive pause & immediate recovery flush upon stun/death clearing
 s7_ent.properties["stunned_until"] = "150" -- active CC (> tick 100)
 loci._mock_time = 1000.300
-loci._last_packet_received_time = 1000.300
+seed_activity(1000.300)
 loci._last_heartbeat_time = 1000.300
 loci.update(0.016)
 assert(#s7_intents == 2, "keepalive must pause during CC to prevent rejection spam")
@@ -1187,7 +1198,7 @@ assert(loci._was_incapacitated_with_move == false, "_was_incapacitated_with_move
 -- 7.3 Stop redundancy burst emits extra (0, 0) packets and stops cleanly
 s7_intents = {}
 loci._mock_time = 1001.000
-loci._last_packet_received_time = 1001.000
+seed_world(1001.000)
 loci._last_heartbeat_time = 1001.000
 loci.send_move(0, 0)
 assert(#s7_intents == 1, "transition to stop emits first (0,0) packet")
@@ -1209,8 +1220,7 @@ assert(#s7_intents == 3, "must NOT emit idle stop packets beyond stop_redundancy
 s7_ent.x = 100.0
 s7_ent.y = 0.0
 loci.send_move(1, 0)
-loci._last_state_received_time = 1002.000
-loci._last_packet_received_time = 1002.000
+seed_world(1002.000)
 loci._last_heartbeat_time = 1002.000
 loci._mock_time = 1002.400 -- 400ms silence (< 500ms default horizon)
 loci.update(0.016)
@@ -1272,8 +1282,7 @@ loci._active.outbound = {}
 loci.netcode.simulate_latency = 0.060
 loci.netcode.simulate_packet_loss = 0.0
 loci._mock_time = 1010.000
-loci._last_packet_received_time = 1010.000
-loci._last_state_received_time = 1010.000
+seed_world(1010.000)
 loci._last_heartbeat_time = 1010.000
 
 proto_submod.deliver_encoded_packet(loci._active, "outbound_move_bytes", 1010.000)
@@ -1687,7 +1696,7 @@ assert(loci.my_entity_id == 801, "my_entity_id must bind to 801")
 wire = {}
 loci.netcode.auto_reconnect = true
 loci.netcode.connection_timeout = 4.0
-loci._last_packet_received_time = 3000.0
+seed_activity(3000.0)
 loci._mock_time = 3005.0 -- > 4.0s triggers watchdog
 
 local s9_lost_called = false
@@ -1904,7 +1913,7 @@ if ok_pb and pb then
         }
     })
     loci.entities = {}
-    loci._mock_time = 5000.0
+    loci._mock_time = 4000.200
     loci._dispatch_raw_packet(encoded_ws)
     local pb_bolt = loci.entities[950]
     assert(pb_bolt ~= nil and pb_bolt:is_projectile() == true and pb_bolt.x == 12 and pb_bolt.y == -3, "Protobuf WorldState with EntityType.PROJECTILE must decode cleanly")
@@ -2007,6 +2016,7 @@ loci._mock_time = nil
 -- ============================================================================
 print("Testing Scaled Action Direction & Magnitude Preservation...")
 
+loci._mock_time = 7000
 admit(990, "Caster")
 loci._handle_world_state({tick = 1, entities = {{id = 990}}})
 local orig_send_intent_11 = loci._send_intent
@@ -2211,7 +2221,7 @@ end
 -- ============================================================================
 do
     local proto_submod_12 = require("loci.network.protocol")
-    local orig_random = math.random
+    local orig_random = loci.netcode._random
 
     local saved = {
         sim_latency = loci.netcode.simulate_latency,
@@ -2234,14 +2244,14 @@ do
         mock_time = loci._mock_time,
     }
 
-    local function with_mock_random(seq, fn)
+    local function with_simulator_samples(seq, fn)
         local idx = 0
-        math.random = function(...)
+        loci.netcode._random = function(...)
             idx = idx + 1
             return seq[idx] or 0.5
         end
         local ok, err = pcall(fn)
-        math.random = orig_random
+        loci.netcode._random = orig_random
         if not ok then error(err) end
     end
 
@@ -2265,7 +2275,7 @@ do
     loci.netcode.simulate_latency = 0.050
     loci.netcode.simulate_jitter = 0.030
 
-    with_mock_random({ 0.95, 0.50, 0.05 }, function()
+    with_simulator_samples({ 0.95, 0.50, 0.05 }, function()
         proto_submod_12.deliver_encoded_packet(loci._active, "out_1", 8000.000)
         proto_submod_12.deliver_encoded_packet(loci._active, "out_2", 8000.000)
         proto_submod_12.deliver_encoded_packet(loci._active, "out_3", 8000.000)
@@ -2287,7 +2297,7 @@ do
 
     -- Equal deliver_at preserves FIFO insertion order
     sent_out = {}
-    with_mock_random({ 0.50, 0.50 }, function()
+    with_simulator_samples({ 0.50, 0.50 }, function()
         proto_submod_12.deliver_encoded_packet(loci._active, "fifo_1", 8001.000)
         proto_submod_12.deliver_encoded_packet(loci._active, "fifo_2", 8001.000)
     end)
@@ -2299,7 +2309,7 @@ do
     sent_out = {}
     loci.netcode.simulate_latency = 0.0
     loci.netcode.simulate_jitter = 0.020
-    with_mock_random({ 0.0, 1.0 }, function()
+    with_simulator_samples({ 0.0, 1.0 }, function()
         proto_submod_12.deliver_encoded_packet(loci._active, "clamp_immediate", 8002.000)
         proto_submod_12.deliver_encoded_packet(loci._active, "clamp_delayed", 8002.000)
     end)
@@ -2331,17 +2341,18 @@ do
     loci.netcode.connection_timeout = 4.0
     local false_timeout = false
     loci.on_connection_lost = function() false_timeout = true end
+    loci._mock_time = 8096.650
     loci._handle_world_state({tick = 1, entities = {{id = 819}}})
-    loci._last_packet_received_time = 8096.550
+    seed_activity(8096.650)
     loci._mock_time = 8100.500
 
-    with_mock_random({ 0.95, 0.05 }, function()
+    with_simulator_samples({ 0.95, 0.05 }, function()
         loci.update(0.016)
     end)
 
     assert(#dispatched_in == 0, "delayed inbound packets must not dispatch immediately")
     assert(#loci._active.inbound == 2, "expected 2 queued inbound packets")
-    assert(loci._last_packet_received_time == 8096.550,
+    assert(loci._last_packet_received_time == 8096.650,
         "watchdog timestamp must NOT refresh while inbound packets are still queued")
 
     loci._mock_time = 8100.600
@@ -2352,17 +2363,17 @@ do
     assert(loci._last_packet_received_time == 8100.600,
         "watchdog timestamp must update upon effective inbound delivery")
     assert(not false_timeout and loci.my_entity_id == 819,
-        "ready queued packets must be delivered before declaring a heartbeat timeout")
+        "pre-deadline queued packets sustain activity")
 
     -- Immediate zero-delay inbound packet updates watchdog timestamp immediately
     inbound_queue = { "in_immediate" }
     dispatched_in = {}
     loci.netcode.simulate_latency = 0.0
     loci.netcode.simulate_jitter = 0.0
-    loci._mock_time = 8104.650
+    loci._mock_time = 8104.550
     loci.update(0.016)
     assert(#dispatched_in == 1 and dispatched_in[1] == "in_immediate", "zero-delay packet must dispatch immediately")
-    assert(loci._last_packet_received_time == 8104.650, "zero-delay packet must update watchdog timestamp immediately")
+    assert(loci._last_packet_received_time == 8104.550, "zero-delay packet must update watchdog timestamp immediately")
     assert(not false_timeout and loci.my_entity_id == 819,
         "an immediately delivered packet must also prevent a heartbeat timeout")
 
@@ -2398,8 +2409,7 @@ do
     loci.netcode.simulate_jitter = 0.0
     loci._active.inbound = {}
     loci._active.outbound = {}
-    loci._last_packet_received_time = 8200.000
-    loci._last_state_received_time = 8200.000
+    seed_world(8200.000)
 
     for _, t in ipairs({ 8201.0, 8202.0, 8203.0, 8203.9 }) do
         loci._mock_time = t
@@ -2461,7 +2471,7 @@ do
             receive = function() return table.remove(packets, 1) end,
         }
         loci._mock_time = 8300.000
-        with_mock_random({ 0.95, 0.05 }, function() loci.update(0.016) end)
+        with_simulator_samples({ 0.95, 0.05 }, function() loci.update(0.016) end)
         loci._mock_time = 8300.030
         loci.update(0.030)
         assert(loci.entities[821].hp == 80 and loci._last_state_tick == 11, "the newer snapshot must apply first")
@@ -2480,7 +2490,7 @@ do
     end
 
     -- Restore state
-    math.random = orig_random
+    loci.netcode._random = orig_random
     loci.netcode.simulate_latency = saved.sim_latency
     loci.netcode.simulate_jitter = saved.sim_jitter
     loci.netcode.simulate_packet_loss = saved.sim_loss
