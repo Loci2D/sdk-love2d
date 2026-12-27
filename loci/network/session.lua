@@ -10,6 +10,8 @@ local simulator = require(prefix .. "network.simulator")
 local sequence = require(prefix .. "network.sequence")
 local snapshots = require(prefix .. "network.snapshots")
 local geometry = require(prefix .. "network.geometry")
+local motion = require(prefix .. "netcode.motion")
+local observe = require(prefix .. "telemetry.observe")
 local session = {}
 local exceptional = "SEQUENCE_RECOVERY"
 
@@ -39,14 +41,24 @@ local function deliver(ctx, event)
         session_retained = ctx._active ~= nil,
         retrying = event.retry ~= nil and ctx._candidate == event.retry,
     }
-    if failure then
-        if ctx.on_connection_failed then pcall(ctx.on_connection_failed, event.code, failure[2], context) end
-    elseif ctx.on_connection_lost then
-        pcall(ctx.on_connection_lost, "heartbeat timeout", context)
+    local owner = event.owner
+    local explicit = ctx._explicit
+    local handler = ctx.on_connection_lost
+    if failure then handler=ctx.on_connection_failed end
+    observe(owner,"notification",{code=event.code or "loss",operation=context.operation,
+        actual_loss=not failure,eligible_at_loss=event.retry~=nil,
+        retrying=context.retrying,retained=context.session_retained,logical=event.logical,phase=context.phase})
+    local ok
+    if handler then
+        if failure then ok=pcall(handler,event.code,failure[2],context)
+        else ok=pcall(handler,"heartbeat timeout",context) end
     end
+    observe(owner,"delivered",{result=not handler and "absent" or ok and "ok" or "error",
+        reentry=ctx._explicit~=explicit})
 end
 
 local function release(ctx, owner)
+    observe(owner,"release")
     owner.inbound, owner.outbound, owner.pings = {}, {}, nil
     local other = ctx._active or ctx._candidate
     if not other or other.udp ~= owner.udp then transport.close_udp(owner.udp) end
@@ -55,6 +67,7 @@ end
 local function cancel(ctx)
     local b = ctx._candidate
     if b then
+        observe(b,"cancel",{restored=b.lost or false})
         ctx._candidate = nil
         release(ctx, b)
     end
@@ -69,6 +82,7 @@ local function retire(ctx)
     local a, b = ctx._active, ctx._candidate
     if a then
         a.tick = ctx._last_state_tick
+        motion.discard(a)
         discard_world(a)
     end
     if a and b and a.udp == b.udp then
@@ -100,7 +114,7 @@ local function failure(ctx, owner, code)
     else
         return
     end
-    return {operation = operation(owner), code = code}
+    return {owner=owner,operation = operation(owner), code = code}
 end
 
 function session.fail(ctx, owner, code)
@@ -144,8 +158,9 @@ local function capture(ctx, options, resume)
         room = known.room
         if path == nil then path = known.path end
     end
+    ctx._ordinal = (ctx._ordinal or 0)+1
     return {
-        host = host, port = port, name = name, path = path, rate = rate,
+        ordinal=ctx._ordinal,host = host, port = port, name = name, path = path, rate = rate,
         -- Internal selection, captured once for all retries. Legacy never opts in.
         mask = policy == "legacy" and 0 or (ctx._capabilities or 3),
         room = room, epoch = 0, invite = invite or "", token = token, policy = policy,
@@ -242,7 +257,7 @@ local function promote(ctx, b, response, profile, now)
     local same = continuity and known and known.epoch == epoch
     if same and known.unsafe then return session.fail(ctx, b, "sequence_unavailable") end
     local a = {
-        ctx = ctx, generation = {}, promoted_from = b.generation, pings = {}, lost = b.lost,
+        ctx = ctx, ordinal=b.ordinal,incident=b.incident,generation = {}, promoted_from = b.generation, pings = {}, lost = b.lost,
         wait = "INITIAL_SYNC", sync_deadline = now + 5,
         movement = same and known.movement or {
             unarmed = b.operation == exceptional or (continuity and known and known.movement.unarmed),
@@ -268,9 +283,16 @@ local function promote(ctx, b, response, profile, now)
     ctx._reset_world()
     ctx.server_tick_rate = b.rate
     ctx._last_state_tick = tick
-    if old then discard_world(old) end
+    if old then
+        if not same or known ~= old then motion.discard(old) end
+        discard_world(old)
+    end
     snapshots.reset(a, same and known)
     geometry.reset(a, same and known, now)
+    motion.reset(a,same and known)
+    if ctx.network_stats then ctx.network_stats:begin_session(now-b.started) end
+    observe(a,"promotion",{profile=profile,mask=a.mask,deadline=a.sync_deadline,
+        restored=a.notify or false,previous=known and known.epoch})
     if a.geometry.live then
         local restored = a.codec.decode("loci2d.WorldState", a.geometry.live.payload)
         ctx._apply_obstacles(restored.obstacles or {})
@@ -297,6 +319,8 @@ local function suspend(ctx, a)
         entity._error_x, entity._error_y = 0, 0
         entity.vx, entity.vy = entity.server_vx or 0, entity.server_vy or 0
     end
+    motion.suspend(a)
+    observe(a,"suspend",{unsafe=a.unsafe or false})
     ctx.my_entity_id, a.revision, a.decision = nil, nil, nil
     ctx._active_move_dx, ctx._active_move_dy = 0, 0
     ctx._was_incapacitated_with_move, ctx._stop_redundancy_remaining = false, 0
@@ -306,6 +330,7 @@ end
 
 local function wait_for_state(ctx, a, reason, at)
     if a.state ~= "READY" then return end
+    observe(a,"wait",{cause=reason,logical=at,deadline=at+5,suppressed=a.unsafe or false})
     suspend(ctx, a)
     a.state, a.wait, a.sync_deadline = "AWAITING_STATE", reason, at + 5
 end
@@ -315,6 +340,7 @@ local function recover(ctx, a, purpose, now)
         host = a.host, port = a.port, session_token = a.token,
         compatibility = a.profile == "SCOPED_ID" and "strict" or "legacy",
     }, true)
+    b.incident = a.incident
     b.started, b.operation, b.codec, b.mask = now, purpose, a.codec, a.mask
     if purpose == exceptional then
         b.udp = transport.create_udp(b.host, b.port)
@@ -325,6 +351,7 @@ local function recover(ctx, a, purpose, now)
         b.udp, b.deadline = a.udp, now + 8
     end
     ctx._candidate = b
+    observe(b,"recovery",{deadline=b.deadline,watchdog=a.watchdog,previous=a.epoch})
     return b
 end
 
@@ -334,9 +361,13 @@ function session.world(ctx, a, tick, player, ack, received, now)
     a.received, a.committed, a.snapshot_movement_ack = received, now, ack
     ctx._last_state_received_time = now
     local result = sequence.observe(ctx, a, tick, ack, player)
+    local m = a.movement
+    observe(a,"world",{tick=tick,ack=ack,confirmed=m.confirmed,streak=m.count,
+        floor=m.floor,bound=m.last,receipt=received,processed=now,watchdog=a.watchdog,gap=m.gap})
     if result == "exhausted" then return session.fail(ctx, a, "sequence_unavailable") end
     if result == "contradiction" then
-        a.unsafe = true
+        a.unsafe,a.incident = true,a.ordinal
+        observe(a,"contradiction",{tick=tick,first_tick=m.first_tick,ack=ack,bound=m.first_bound})
         a.stall_stop = nil
         suspend(ctx, a)
         a.outbound = simulator.filter(a.outbound, function(item) return not item.stall_stop end)
@@ -355,12 +386,16 @@ function session.publish(ctx, a, player)
     if not player or a.needs_floor then return end
     a.state, a.wait, a.sync_deadline, a.stall_stop = "READY", nil, nil, nil
     if a.unsafe then return end
-    if not a.revision then
+    local fresh = not a.revision
+    if fresh then
+        ctx._revision_ordinal = (ctx._revision_ordinal or 0)+1
         a.revision = setmetatable({}, {__metatable = false})
         a.fresh_input = a.played or a.operation ~= "initial"
     end
     ctx.my_entity_id, a.played = player, true
+    if fresh then observe(a,"revision",{restored=a.notify or false}) end
     if a.notify then
+        observe(a,"restoration_due",{consumed=true})
         a.notify = false
         return true
     end
@@ -383,7 +418,7 @@ local function lost(ctx, a, b, now, tied)
     end
     retire(ctx)
     ctx._active_move_cleared_by_timeout = true
-    return {operation = retry and "auto_reconnect" or "session", retry = retry}
+    return {owner=a,logical=a.watchdog,operation = retry and "auto_reconnect" or "session", retry = retry}
 end
 
 -- RF-02. Drain expired transitions by absolute deadline, then deliver the
@@ -427,6 +462,10 @@ local function expire(ctx, now, events)
                 if a then snapshots.expire(a, now) end
                 break
             end
+            observe(a or b,"expiration",{logical=earliest,processed=now,
+                watchdog=a and watchdog,deadline=b and admission,candidate=b and b.ordinal,
+                cause=earliest==watchdog and "transport" or earliest==sync and "sync"
+                    or earliest==obstacles and "obstacles" or "admission"})
             if earliest == watchdog then
                 events[#events+1] = lost(ctx, a, b, now, watchdog == admission)
             elseif earliest == sync then
@@ -436,6 +475,7 @@ local function expire(ctx, now, events)
             else
                 events[#events+1] = failure(ctx, b, "join_timeout")
             end
+            events[#events].logical = earliest
         end
     end
 end
@@ -444,7 +484,10 @@ function session.settle(ctx)
     local generation, events, index = ctx._explicit, {}, 1
     while true do
         local now = ctx._now()
-        if generation ~= ctx._explicit then return now end
+        if generation ~= ctx._explicit then
+            for i=index,#events do observe(events[i].owner,"suppressed",{cause="reentry"}) end
+            return now
+        end
         expire(ctx, now, events)
         if generation ~= ctx._explicit then return now end
         local b = ctx._candidate
@@ -485,11 +528,21 @@ function session.dispatch(ctx, data, udp, received)
     end
     if not a or not protocol.in_scope(a, packet) then return end
     local receipt = received and received.received or now
+    observe(a,"receipt",{sequence=packet.sequence_id,receipt=receipt,processed=now})
     if packet.obstacle_sync then
+        local pending = a.geometry.pending
         local credit, complete = geometry.chunk(a, packet.obstacle_sync, #data, now)
         if credit == "overflow" then return session.fail(ctx, a, "obstacle_sync_failed") end
         if credit then activity(ctx, a, "obstacle", now) end
-        if complete then ctx._publish_obstacles(a, complete) end
+        observe(a,"geometry",{version=packet.obstacle_sync.obstacles_version,complete=complete~=nil})
+        if complete then
+            if pending and pending.version==packet.obstacle_sync.obstacles_version then
+                local elapsed = (now-pending.repair.started)*1000
+                if ctx.network_stats then ctx.network_stats.geometry_recovery_ms=elapsed end
+                observe(a,"repair_complete",{phase="geometry",elapsed_ms=elapsed})
+            end
+            ctx._publish_obstacles(a, complete)
+        end
         return
     end
     if packet.world_state or packet.world_state_fragment then
@@ -498,6 +551,7 @@ function session.dispatch(ctx, data, udp, received)
         if not world then
             local category, deadline
             world, category, deadline = snapshots.fragment(a, packet.world_state_fragment, ack, now)
+            observe(a,"fragment",{tick=packet.sequence_id,ack=ack,complete=world~=nil,cause=category})
             if category then activity(ctx, a, category, now) end
             if not world then return end
             now = session.settle(ctx)
@@ -517,6 +571,12 @@ function session.dispatch(ctx, data, udp, received)
         local event = protocol.consume_pong(a, packet.pong, receipt, now)
         if event then
             a.last_pong = event
+            if event.rtt_us then
+                a.rtt_us,a.valid_pong = math.floor(event.rtt_us+.5),event
+                if ctx.network_stats then ctx.network_stats:record_rtt(event.rtt_us/1000) end
+            end
+            observe(a,"pong",{sequence=event.sequence,tick=event.tick,sent=event.sent,
+                receipt=receipt,processed=now,hold_us=event.hold_us,rtt_us=event.rtt_us},"telemetry")
             if a.needs_floor and not a.pong_tick then a.pong_tick = event.tick end
             activity(ctx, a, "pong", now)
         end
@@ -525,9 +585,16 @@ function session.dispatch(ctx, data, udp, received)
     if (r.entity_id or 0) ~= 0 or (r.session_token or "") ~= "" then return end
     local status = r.status or ""
     if status:sub(1,9) == "rejected:" then
-        if protocol.consume_rejection(a, r.sequence_id, now) then
+        local item = protocol.consume_rejection(a,r.sequence_id,now)
+        if item then
+            observe(a,"rejected",{sequence=item.sequence,input=item.kind})
             activity(ctx, a, "rejection", now)
-            if ctx.on_intent_rejected then pcall(ctx.on_intent_rejected, "Intent rejected") end
+            motion.refuse(a,item)
+            if ctx._active ~= a then return end
+            local handler = ctx.on_intent_rejected
+            local ok = handler and pcall(handler,"Intent rejected")
+            observe(a,"delivered",{code="rejection",sequence=item.sequence,
+                result=not handler and "absent" or ok and "ok" or "error"})
             session.settle(ctx)
         end
     elseif a.epoch ~= 0 and status:sub(1,11) == "Disconnect:" then
@@ -551,6 +618,8 @@ function session.update(ctx, now)
     now = session.settle(ctx)
     if a and a == ctx._active then
         protocol.prune(a, now)
+        sequence.prune(a,now)
+        motion.prune(a,now)
         local pending = a.geometry.pending
         local ok, err = protocol.request(a, a.keyframe, now)
         if ok and pending then ok, err = protocol.request(a, pending.repair, now) end

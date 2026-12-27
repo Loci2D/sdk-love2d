@@ -25,59 +25,35 @@ function exporter_module.export_csv(stats, filepath)
         end
     end)
 
-    local file, err = io.open(filepath, "w")
-    if not file then
-        if love and love.filesystem and love.filesystem.write then
-            local lines = { "client_time_ms,server_tick,rtt_ms,jitter_ms,delta_snapshot_ms,loss_pct,fps\n" }
-            local start_idx = (stats.csv_count == stats.max_csv_rows) and stats.csv_index or 1
-            for i = 0, stats.csv_count - 1 do
-                local idx = ((start_idx - 1 + i) % stats.max_csv_rows) + 1
-                local row = stats.csv_rows[idx]
-                table.insert(lines, string.format(
-                    "%d,%s,%.2f,%.2f,%.2f,%.2f,%.1f\n",
-                    row.client_time_ms,
-                    ids.decimal(row.server_tick),
-                    row.rtt_ms,
-                    row.jitter_ms,
-                    row.delta_snapshot_ms,
-                    row.loss_pct,
-                    row.fps
-                ))
-            end
-            local ok, werr = love.filesystem.write(filepath, table.concat(lines))
-            if ok then
-                return filepath, stats.csv_count
-            end
+    local function rows(put)
+        put("client_time_ms,server_tick,rtt_ms,jitter_ms,delta_snapshot_ms,loss_pct,fps\n")
+        local start = stats.csv_count == stats.max_csv_rows and stats.csv_index or 1
+        for i=0,stats.csv_count-1 do
+            local row = stats.csv_rows[(start-1+i)%stats.max_csv_rows+1]
+            put(string.format("%.0f,%s,%s,%s,%.2f,%.2f,%.1f\n",
+                row.client_time_ms,ids.decimal(row.server_tick),
+                row.rtt_ms and string.format("%.2f",row.rtt_ms) or "",
+                row.jitter_ms and string.format("%.2f",row.jitter_ms) or "",
+                row.delta_snapshot_ms,row.loss_pct,row.fps))
         end
-        return nil, "Could not open file for writing: " .. tostring(err)
     end
-
-    -- Header according to technical specification
-    file:write("client_time_ms,server_tick,rtt_ms,jitter_ms,delta_snapshot_ms,loss_pct,fps\n")
-
-    -- Write recorded rows chronologically
-    local start_idx = 1
-    if stats.csv_count == stats.max_csv_rows then
-        start_idx = stats.csv_index
+    local ok,file = pcall(function() return io.open(filepath,"w") end)
+    if ok and file then
+        local written = pcall(function()
+            rows(function(line) assert(file:write(line)) end)
+            assert(file:flush())
+        end)
+        local closed,result = pcall(function() return file:close() end)
+        if written and closed and result then return filepath,stats.csv_count end
+    elseif love and love.filesystem and love.filesystem.write then
+        local saved,result = pcall(function()
+            local lines = {}
+            rows(function(line) lines[#lines+1]=line end)
+            return love.filesystem.write(filepath,table.concat(lines))
+        end)
+        if saved and result then return filepath,stats.csv_count end
     end
-
-    for i = 0, stats.csv_count - 1 do
-        local idx = ((start_idx - 1 + i) % stats.max_csv_rows) + 1
-        local row = stats.csv_rows[idx]
-        file:write(string.format(
-            "%d,%s,%.2f,%.2f,%.2f,%.2f,%.1f\n",
-            row.client_time_ms,
-            ids.decimal(row.server_tick),
-            row.rtt_ms,
-            row.jitter_ms,
-            row.delta_snapshot_ms,
-            row.loss_pct,
-            row.fps
-        ))
-    end
-
-    file:close()
-    return filepath, stats.csv_count
+    return nil,"telemetry_write_failed"
 end
 
 return exporter_module

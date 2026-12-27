@@ -18,6 +18,10 @@ local geometry = require(prefix .. "network.geometry")
 local buffer_mod = require(prefix .. "netcode.buffer")
 local interp_mod = require(prefix .. "netcode.interpolation")
 local pred_mod = require(prefix .. "netcode.prediction")
+local model = require(prefix .. "netcode.model")
+local motion = require(prefix .. "netcode.motion")
+local observe = require(prefix .. "telemetry.observe")
+local simulator = require(prefix .. "network.simulator")
 local recon_mod = require(prefix .. "netcode.reconciler")
 local stats_mod = require(prefix .. "telemetry.stats")
 local overlay_mod = require(prefix .. "telemetry.overlay")
@@ -41,6 +45,7 @@ local loci = {
         prediction_enabled = true,
         obstacle_collision_prediction = true, -- Resolve predicted movement against solid obstacles
         default_entity_radius = 2.0,      -- Matches server default entity collider radius
+        adaptive_interpolation = false,
         interpolation_delay = 0.050,      -- 50ms buffer (safe for 30Hz LAN Wi-Fi)
         reconciliation_threshold = 2.0,    -- 2px tolerance
         snap_threshold = 50.0,             -- 50px max error before hard snap
@@ -81,7 +86,7 @@ local loci = {
     on_reconnected = function(entity_id) end,
 
     -- Internal
-    _sequence_id = 0,
+    _sequence_id = 0, _replay_work = 0,
     _last_heartbeat_time = 0,
     _last_move_sent_time = nil,
     _last_stop_send_time = 0,
@@ -140,13 +145,16 @@ end
 
 function loci.set_server_tick_rate(rate)
     local r = tonumber(rate)
-    if r and r > 0 then
+    if r and r > 0 and r < math.huge then
         loci.server_tick_rate = r
     end
 end
 
-function loci.set_prediction_handler(fn)
-    loci._prediction_handler = fn
+model.install(loci)
+loci._invalidate_model = motion.invalidate
+loci.network_stats.clock = loci._now
+function loci._cancel_prediction(a,d)
+    if a == loci._active and a.decision == d then motion.cancel(a,d) end
 end
 
 function loci.get_snapshot_buffer()
@@ -200,7 +208,10 @@ end
 
 local function command_owner()
     local a = loci._active
-    if not protocol_mod.playable(a) then return end
+    if not protocol_mod.playable(a) then
+        if a then observe(a,"blocked",{cause=a.unsafe and "sequence" or "unavailable"}) end
+        return
+    end
     local revision = a.revision
     loci._settle()
     if not protocol_mod.playable(a) or revision ~= a.revision then return end
@@ -213,56 +224,82 @@ end
 
 function loci._send_intent(intent)
     local a = loci._active
-    if not a or not (intent.ping or intent.move or intent.action) then return false end
+    if not a or not (intent.ping or intent.move or intent.move_to_pos or intent.action) then return false end
     local ok, err = protocol_mod.send_intent(loci, a, intent)
     if err == "sequence_unavailable" then session.fail(loci, a, err) end
     return ok, err
 end
 
-function loci._send_move_packet(dx, dy)
-    loci._send_intent({ move = { direction = { x_bits = entity_mod.float_to_bits(dx), y_bits = entity_mod.float_to_bits(dy) } } })
+local function packet(input)
+    local bits = entity_mod.float_to_bits
+    if input.kind=="destination" then
+        return {move_to_pos={target_position={x_bits=bits(input.x),y_bits=bits(input.y)}}}
+    end
+    return {move={direction={x_bits=bits(input.dx),y_bits=bits(input.dy)}}}
 end
 
-function loci.send_move(dir_x, dir_y)
-    local dx = tonumber(dir_x) or 0
-    local dy = tonumber(dir_y) or 0
-    if not (math.abs(dx) < math.huge and math.abs(dy) < math.huge) then return end
+function loci._send_move_packet()
+    local a = loci._active
+    local d = a and a.decision
+    if not d or d.input.kind=="destination" or not protocol_mod.playable(a) then return end
+    if model.allowed(a,d.input) and d==a.decision then
+        return loci._send_intent(packet(d.input))
+    end
+end
+
+local function choose(input)
     local a = command_owner()
-    if not a then return end
-    a.decision = {}
-    local prev_dx = loci._active_move_dx or 0
-    local prev_dy = loci._active_move_dy or 0
-    loci._active_move_dx = dx
-    loci._active_move_dy = dy
-    loci._active_move_cleared_by_timeout = false
-    loci._was_incapacitated_with_move = false
-
-    local now_sec = loci._now()
-    loci._last_move_sent_time = now_sec
-
-    if dx == 0 and dy == 0 then
-        if a.fresh_input or prev_dx ~= 0 or prev_dy ~= 0 then
-            local red_count = (loci.netcode and loci.netcode.stop_redundancy_count) or 3
-            loci._stop_redundancy_remaining = math.max(0, red_count - 1)
-            loci._last_stop_send_time = now_sec
-        else
-            loci._stop_redundancy_remaining = 0
-        end
-    else
-        loci._stop_redundancy_remaining = 0
+    if not a then return false,"unavailable" end
+    if not model.allowed(a,input) then return false,"policy_denied" end
+    if not protocol_mod.playable(a) then return false,"unavailable" end
+    local old,now = a.decision,loci._now()
+    local d = {id=(a.decisions or 0)+1,input=input,started=now}
+    a.decision = d
+    local ok,err = loci._send_intent(packet(input))
+    if ok == false or not protocol_mod.playable(a) then
+        if a.decision==d then a.decision=old end
+        return false,err or "dispatch_failed"
     end
-
+    a.decisions = d.id
+    if old then
+        a.outbound = simulator.filter(a.outbound,function(item)
+            return item.decision ~= old
+        end)
+        if not old.sequence then motion.cancel(a,old) end
+    end
+    loci._active_move_dx,loci._active_move_dy = input.dx or 0,input.dy or 0
+    loci._active_move_cleared_by_timeout,loci._was_incapacitated_with_move = false,false
+    loci._last_move_sent_time,loci._stop_redundancy_remaining = now,0
+    d.mode = input.kind=="destination" and "DESTINATION" or input.kind=="stop" and "STOPPING" or "DIRECTIONAL"
+    if input.kind=="stop" and (a.fresh_input or old and old.input.kind~="stop") then
+        loci._stop_redundancy_remaining = math.max(0,math.min(3,loci.netcode.stop_redundancy_count)-1)
+        loci._last_stop_send_time = now
+    end
+    if d.mode=="STOPPING" and loci._stop_redundancy_remaining==0 then d.mode="IDLE" end
+    observe(a,"decision",{decision=d.id,input=input.kind,sequence=d.sequence,mode=d.mode})
     a.fresh_input = false
-
-    -- Immediate local velocity update for client prediction (Phase 2 - ADR 0001)
-    if loci.netcode and loci.netcode.prediction_enabled and loci.my_entity_id and not geometry.blocked(a) then
-        local my_ent = loci.entities[loci.my_entity_id]
-        if my_ent then
-            pred_mod.update_immediate_velocity(my_ent, dx, dy, loci.netcode.default_move_speed)
-        end
+    if input.kind=="destination" then
+        if not loci._model.predict_destination then motion.authoritative(a,"destination") end
+    elseif loci._model.enabled and loci._model.mode~="custom" and not a.movement.gap
+        and not geometry.blocked(a) and not loci._incapacitated()
+        and (a.physics.active or loci._model.mode=="legacy") then
+        pred_mod.update_immediate_velocity(loci.get_my_entity(),input.dx,input.dy,loci.netcode.default_move_speed)
     end
+    return true
+end
 
-    loci._send_move_packet(dx, dy)
+function loci.send_move(dir_x,dir_y)
+    local dx,dy = tonumber(dir_x) or 0,tonumber(dir_y) or 0
+    if not (math.abs(dx)<math.huge and math.abs(dy)<math.huge) then return end
+    choose({kind=dx==0 and dy==0 and "stop" or "direction",dx=dx,dy=dy})
+end
+
+function loci.send_move_to_position(x,y)
+    local function valid(v)
+        return type(v)=="number" and v>=-32768 and v<=2147483647/65536
+    end
+    if not valid(x) or not valid(y) then return false,"invalid_position" end
+    return choose({kind="destination",x=math.floor(x*65536)/65536,y=math.floor(y*65536)/65536})
 end
 
 function loci.send_action(ability_id, dir_x, dir_y, preserve_magnitude)
@@ -366,37 +403,46 @@ end
 
 function loci.update(dt)
     if not loci._active and not loci._candidate then return end
+    if type(dt)~="number" or not (dt>=0 and dt<math.huge) then return end
+    local outer = not loci._updating
+    if outer then loci._replay_work,loci._updating = 0,true end
     local now = loci._settle()
-    local tick_rate = loci.server_tick_rate or 30.0
-    local render_time = now - ((loci.netcode and loci.netcode.interpolation_delay) or 0.050)
-
-    -- Check prediction starvation (ADR 0002 & ADR 0003 Prediction Horizon)
-    local pred_timeout = (loci.netcode and loci.netcode.prediction_timeout) or 0.500
-    local prediction_starved = pred_mod.is_prediction_starved(loci._last_state_received_time, now, pred_timeout)
-
-    local owner = loci._active
-    for _, entity in pairs(loci.entities) do
-        if loci.my_entity_id and entity.id == loci.my_entity_id then
-            if geometry.blocked(owner) then
-                entity.x, entity.y = entity.server_x, entity.server_y
-                entity.vx, entity.vy = entity.server_vx, entity.server_vy
-                entity._error_x, entity._error_y = 0, 0
-            elseif loci.netcode and loci.netcode.prediction_enabled then
-                local revision = owner.revision
-                local valid = pred_mod.predict_local_player(entity, loci, dt, tick_rate, prediction_starved)
-                if owner ~= loci._active or revision ~= owner.revision then break end
-                if valid ~= false then
-                    recon_mod.decay_error(entity, dt, loci.netcode.error_decay_rate or 15.0)
-                end
-            else
-                pred_mod.lerp_server_fallback(entity, dt, tick_rate, (loci.netcode and loci.netcode.snap_threshold) or 50.0, prediction_starved)
+    local owner,stats = loci._active,loci.network_stats
+    local delay = loci.netcode.interpolation_delay
+    if loci.netcode.adaptive_interpolation then
+        delay = math.max(.066,math.min(.120,2/loci.server_tick_rate+(stats and stats.jitter or 0)*.002))
+    end
+    loci._interpolation_delay = delay
+    if protocol_mod.playable(owner) then
+        local starved = pred_mod.is_prediction_starved(loci._last_state_received_time,now,
+            math.min(.5,loci.netcode.prediction_timeout))
+        motion.live(owner,loci.get_my_entity(),dt,starved)
+    end
+    if owner == loci._active then
+        for _,entity in pairs(loci.entities) do
+            if not owner or entity.id~=owner.id then
+                loci._interpolate_remote_entity(entity,now-delay,loci.server_tick_rate,now)
             end
-        elseif not owner or entity.id ~= owner.id then
-            interp_mod.interpolate_remote_entity(entity, loci._snapshot_buffer, render_time, tick_rate, (loci.netcode and loci.netcode.snap_threshold) or 50.0, now)
         end
     end
-
-    if loci._active or loci._candidate then session.update(loci, loci._settle()) end
+    if loci._active or loci._candidate then session.update(loci,loci._settle()) end
+    local d = loci._active and loci._active.decision
+    if d and d.mode=="STOPPING" and loci._stop_redundancy_remaining==0 then d.mode="IDLE" end
+    if outer then
+        loci._updating = nil
+        local a = loci._active
+        if a then
+            local p,m = a.physics,a.movement
+            observe(a,"update",{dt=dt,tick=loci._last_state_tick,delay=delay,work=loci._replay_work,
+                generation=loci._generation,mode=loci._model.mode,active=p.active or false,
+                isolated=loci._model.isolated or false,cause=p.reason,causes=p.causes,intervals=#p.steps,
+                pending=m.pending and #m.pending,bytes=a.geometry.bytes,peak_bytes=p.peak_bytes,
+                peak_steps=p.peak,peak_pending=m.peak,age=m.peak_age,gap=m.gap,
+                inbound=#a.inbound,outbound=#a.outbound,correlations=#a.sent,
+                jitter=stats and stats.last_rtt and stats.jitter,loss=stats and stats.loss_pct},"telemetry")
+            p.peak,p.peak_bytes,m.peak,m.peak_age = #p.steps,a.geometry.bytes,m.pending and #m.pending,m.age
+        end
+    end
 end
 
 local function sorted_ids(map)
@@ -549,18 +595,12 @@ function loci._handle_world_state(state, ack, received, processed)
     end
     if not snapshots.consistent(a, tick, ack) then return end
 
-    -- Feed NetworkStats telemetry (PR #2)
-    if loci.network_stats then
-        loci.network_stats:record_snapshot(tick, now)
-        local fps = 60.0
-        if love and love.timer and love.timer.getFPS then
-            fps = love.timer.getFPS()
-        end
-        loci.network_stats:record_telemetry_row(math.floor(now * 1000), tick, fps)
-    end
-
     -- Count stale packets in telemetry without applying their world state.
     if tick and loci._last_state_tick and not ids.compare_ids(loci._last_state_tick, tick) then
+        if loci.network_stats then
+            loci.network_stats.out_of_order_count=loci.network_stats.out_of_order_count+1
+        end
+        observe(a,"stale",{tick=tick})
         return
     end
     local dynamic, category = snapshots.materialize(a, state, tick, now)
@@ -573,6 +613,11 @@ function loci._handle_world_state(state, ack, received, processed)
     a.id = a.id or player
     if not session.world(loci, a, tick, player, ack, received or now, now) then return end
 
+    if a.keyframe then
+        local elapsed = (now-a.keyframe.started)*1000
+        if loci.network_stats then loci.network_stats.keyframe_recovery_ms=elapsed end
+        observe(a,"repair_complete",{phase="keyframe",elapsed_ms=elapsed})
+    end
     snapshots.commit(a, dynamic, tick)
     geometry.anchor(a, state, now)
 
@@ -591,28 +636,14 @@ function loci._handle_world_state(state, ack, received, processed)
         end
         -- Auto-detect server tick rate if published in globals
         local pub_rate = tonumber(loci.globals["tick_rate"] or loci.globals["server_tick_rate"])
-        if pub_rate and pub_rate > 0 then
+        if pub_rate and pub_rate > 0 and pub_rate < math.huge then
             loci.server_tick_rate = pub_rate
         end
     end
 
-    -- Auto-detect server tick rate from authoritative timestamp and tick delta
-    if tick ~= nil then
-        if timestamp and timestamp ~= 0 then
-            if loci._last_state_tick and loci._last_state_timestamp then
-                local dticks = ids.delta(tick, loci._last_state_tick)
-                local dtime = ids.delta(timestamp, loci._last_state_timestamp)
-                if dticks and dtime and dticks > 0 and dtime > 0 then
-                    local estimated_rate = math.floor((dticks * 1000.0 / dtime) + 0.5)
-                    if estimated_rate >= 10 and estimated_rate <= 240 then
-                        loci.server_tick_rate = estimated_rate
-                    end
-                end
-            end
-            loci._last_state_timestamp = timestamp
-        end
-        loci._last_state_tick = tick
-    end
+    -- v0.7.1 timestamps truncate every tick to integer milliseconds.
+    if tick then loci._last_state_tick = tick end
+    if timestamp then loci._last_state_timestamp = timestamp end
 
     -- Match state synchronization
     if tick or state.match_state ~= nil then
@@ -666,7 +697,7 @@ function loci._handle_world_state(state, ack, received, processed)
                 if is_new or (entity_id == player and (not continuing_player or blocked)) then
                     ent.x = nx
                     ent.y = ny
-                elseif entity_id == continuing_player and loci.netcode and loci.netcode.prediction_enabled then
+                elseif entity_id == continuing_player and loci._prediction_handler and loci.netcode.prediction_enabled then
                     recon_mod.reconcile_position(ent, nx, ny, loci.netcode.snap_threshold or 50.0, loci.netcode.reconciliation_threshold or 2.0)
                 end
             else
@@ -751,8 +782,26 @@ function loci._handle_world_state(state, ack, received, processed)
 
     local notify = session.publish(loci, a, player)
     local revision, committed, live = a.revision, loci._last_state_tick, a.geometry.live
-    if notify and loci.on_reconnected then
-        pcall(loci.on_reconnected, player)
+    if player then
+        local started = loci._now()
+        motion.commit(a,loci.entities[player],tick or 0)
+        observe(a,"reconciliation",{tick=tick,elapsed_ms=(loci._now()-started)*1000},"telemetry")
+    end
+    if a~=loci._active or revision~=a.revision or committed~=loci._last_state_tick then return end
+    if loci.network_stats then
+        local stats = loci.network_stats
+        stats:record_snapshot(tick,now)
+        stats.correction_error = a.physics.anchor and a.physics.anchor.error
+        stats.diagnostic = a.last_diagnostic
+        stats:record_telemetry_row(math.floor(now*1000),tick,
+            love and love.timer and love.timer.getFPS and love.timer.getFPS() or 60)
+    end
+    if notify then
+        observe(a,"notification",{code="reconnected",restored=true})
+        local handler = loci.on_reconnected
+        local ok = handler and pcall(handler,player)
+        observe(a,"delivered",{result=not handler and "absent" or ok and "ok" or "error",
+            reentry=a~=loci._active or revision~=a.revision})
         loci._settle()
     end
     dispatch_events(a, revision, committed, live, events)
@@ -784,13 +833,23 @@ end
 
 function loci.get_network_stats()
     if loci.network_stats then
-        return loci.network_stats:get_stats()
+        local stats = loci.network_stats:get_stats()
+        local a = loci._active
+        stats.interpolation_delay = loci._interpolation_delay
+        if a then
+            stats.diagnostic = a.last_diagnostic
+            stats.prediction_active = a.physics.active or false
+            stats.fallback = a.physics.reason
+            stats.movement_ack = a.snapshot_movement_ack
+            stats.movement_ack_available = a.snapshot_movement_ack ~= nil
+        end
+        return stats
     end
     return {}
 end
 
 function loci.record_rtt(rtt_ms)
-    if loci.network_stats then
+    if not loci._active and loci.network_stats then
         loci.network_stats:record_rtt(rtt_ms)
     end
 end
