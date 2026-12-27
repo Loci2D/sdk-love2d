@@ -8,7 +8,7 @@
 - **Date:** 2026-12-27 (decision baseline: 2026-12-26)
 - **Amends:** [ADR 0001](0001-client-side-prediction-and-snapshot-interpolation.md)
 - **Preserves:** [ADR 0003](0003-uplink-intent-reliability-and-wifi-horizon-calibration.md)
-- **Relates to:** [ADR 0004](0004-public-api-authoritative-identity-and-compatibility.md), [ADR 0006](0006-session-state-machine-synchronization-and-notifications.md)
+- **Relates to:** [ADR 0004](0004-public-api-authoritative-identity-and-compatibility.md), [ADR 0006](0006-session-state-machine-synchronization-and-notifications.md), [ADR 0009](0009-client-determinism-boundary-and-reproducibility.md)
 
 ## Context
 

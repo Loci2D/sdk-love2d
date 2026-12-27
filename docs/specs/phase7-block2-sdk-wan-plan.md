@@ -2,11 +2,11 @@
 
 **Draft for formal review · 2026-12-26 · Technical review incorporated · Implementation pending approval**
 
-[ADR 0004](../adr/en/0004-public-api-authoritative-identity-and-compatibility.md) · [ADR 0005](../adr/en/0005-two-stage-session-replacement-and-transport-ownership.md) · [ADR 0006](../adr/en/0006-session-state-machine-synchronization-and-notifications.md) · [ADR 0007](../adr/en/0007-exact-identifiers-movement-reconciliation-and-prediction-model.md) · [ADR 0008](../adr/en/0008-reusable-wan-validation-and-evidence-integrity.md) · [Índice em Português](../README.pt-BR.md) · [Phase 7 spec](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-multi-room-and-wan-spec.md) · [Server handoff and acceptance matrices](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-b2-01-authoritative-entity-id-plan.md)
+[ADR 0004](../adr/en/0004-public-api-authoritative-identity-and-compatibility.md) · [ADR 0005](../adr/en/0005-two-stage-session-replacement-and-transport-ownership.md) · [ADR 0006](../adr/en/0006-session-state-machine-synchronization-and-notifications.md) · [ADR 0007](../adr/en/0007-exact-identifiers-movement-reconciliation-and-prediction-model.md) · [ADR 0008](../adr/en/0008-reusable-wan-validation-and-evidence-integrity.md) · [ADR 0009](../adr/en/0009-client-determinism-boundary-and-reproducibility.md) · [Índice em Português](../README.pt-BR.md) · [Phase 7 spec](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-multi-room-and-wan-spec.md) · [Server handoff and acceptance matrices](https://github.com/Loci2D/loci2d/blob/v0.7.1/docs/roadmap-specs/phase7-b2-01-authoritative-entity-id-plan.md)
 
 ## Using this plan
 
-Start with the [architecture decisions (ADR 0004–0008)](../README.md#architecture-decisions) for rationale. Follow the [delivery order](#proposed-delivery-order) for dependencies and use the [traceability table](#traceability) for the requirements and expected observations. The three domain specifications are the technical references for the proposed SDK. Older specs describe the v0.6.x baseline. See the [documentation index](../README.md) for their scope.
+Start with the [architecture decisions (ADR 0004–0009)](../README.md#architecture-decisions) for rationale. Follow the [delivery order](#proposed-delivery-order) for dependencies and use the [traceability table](#traceability) for the requirements and expected observations. The three domain specifications are the technical references for the proposed SDK. Older specs describe the v0.6.x baseline. See the [documentation index](../README.md) for their scope.
 
 | Domain | Owns | Requirements | Cases |
 |---|---|---:|---:|
@@ -14,7 +14,7 @@ Start with the [architecture decisions (ADR 0004–0008)](../README.md#architect
 | [Prediction and reconciliation](prediction-reconciliation-spec.md) | Movement history, live and replay models, continuity, resource limits and recovery | 117 | 288 |
 | [WAN validation](wan-validation-spec.md) | Measurement, scenarios, evidence integrity, calibration and verdicts | 104 | 271 |
 
-Keep each rule in its owning specification. Update dependent references and tests when changing a contract. Changes to architectural decisions require review of the owning ADR (0004–0008). Technical thresholds remain initial values until the R-06 calibration and freeze.
+Keep each rule in its owning specification. Update dependent references and tests when changing a contract. Changes to architectural decisions require review of the owning ADR (0004–0009). Technical thresholds remain initial values until the R-06 calibration and freeze.
 
 ## Baseline and evidence
 
@@ -133,4 +133,4 @@ In Block 3 revisit the actor cutoff `outage_ms / 1000.0 + 7.0` and surrounding s
 
 ## Review boundary
 
-The five decisions and refinements R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03, PRCC-01 through PRCC-02, WAN-01 through WAN-05 and WANC-01 through WANC-05 are incorporated for review. Formal approval of the bilingual ADRs (0004–0008), three technical specifications and this plan remains pending. This change covers documentation only, including bilingual navigation and historical applicability notes. Descriptor synchronization, runtime or test edits, version changes, releases and Arena changes are outside this planning change.
+The five decisions and refinements R-01 through R-08, RF-01 through RF-02, SL-01 through SL-05, SLC-01 through SLC-03, PR-01 through PR-06, PRC-01 through PRC-03, PRCC-01 through PRCC-02, WAN-01 through WAN-05 and WANC-01 through WANC-05 are incorporated for review. Formal approval of the bilingual ADRs (0004–0009), three technical specifications and this plan remains pending. This change covers documentation only, including bilingual navigation and historical applicability notes. Descriptor synchronization, runtime or test edits, version changes, releases and Arena changes are outside this planning change.

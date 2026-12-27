@@ -8,7 +8,7 @@
 - **Data:** 2026-12-27 (base de decisão: 2026-12-26)
 - **Emenda:** [ADR 0002](0002-resiliencia-a-perda-de-pacotes-e-reconexao-automatica.md)
 - **Preserva:** [ADR 0003](0003-confiabilidade-uplink-e-calibracao-horizonte-wifi.md)
-- **Relaciona-se com:** [ADR 0004](0004-api-publica-identidade-autoritativa-e-compatibilidade.md), [ADR 0005](0005-substituicao-de-sessao-em-duas-etapas-e-posse-do-transporte.md), [ADR 0007](0007-identificadores-exatos-reconciliacao-de-movimento-e-modelo-de-predicao.md)
+- **Relaciona-se com:** [ADR 0004](0004-api-publica-identidade-autoritativa-e-compatibilidade.md), [ADR 0005](0005-substituicao-de-sessao-em-duas-etapas-e-posse-do-transporte.md), [ADR 0007](0007-identificadores-exatos-reconciliacao-de-movimento-e-modelo-de-predicao.md), [ADR 0009](0009-fronteira-de-determinismo-e-reprodutibilidade-do-sdk.md)
 
 ## Contexto
 

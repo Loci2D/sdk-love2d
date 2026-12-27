@@ -8,7 +8,7 @@ O Bloco 2 usa a v0.6.9 como referência. Para integrar o SDK, consulte o [README
 
 ## Planejamento da fase 7
 
-Consulte as propostas [ADR-0004](adr/pt/0004-api-publica-identidade-autoritativa-e-compatibilidade.md) a [ADR-0008](adr/pt/0008-validacao-wan-reutilizavel-e-integridade-de-evidencias.md) listadas abaixo para entender as escolhas e suas consequências. O [plano do Bloco 2](specs/phase7-block2-sdk-wan-plan.md) define a ordem das entregas. A [tabela de rastreabilidade](specs/phase7-block2-sdk-wan-plan.md#traceability) leva a cada grupo de requisitos e matriz de aceite. As especificações e o plano estão em inglês.
+Consulte as propostas [ADR-0004](adr/pt/0004-api-publica-identidade-autoritativa-e-compatibilidade.md) a [ADR-0009](adr/pt/0009-fronteira-de-determinismo-e-reprodutibilidade-do-sdk.md) listadas abaixo para entender as escolhas e suas consequências. O [plano do Bloco 2](specs/phase7-block2-sdk-wan-plan.md) define a ordem das entregas. A [tabela de rastreabilidade](specs/phase7-block2-sdk-wan-plan.md#traceability) leva a cada grupo de requisitos e matriz de aceite. As especificações e o plano estão em inglês.
 
 | Pergunta | Referência técnica |
 |---|---|
@@ -28,6 +28,7 @@ Cada especificação define o comportamento técnico proposto e seus testes. O p
 - [ADR-0006](adr/pt/0006-maquina-de-estados-de-sessao-sincronizacao-e-notificacoes.md) — Máquina de estados de sessão, sincronização e notificações *(Proposto)*
 - [ADR-0007](adr/pt/0007-identificadores-exatos-reconciliacao-de-movimento-e-modelo-de-predicao.md) — Identificadores exatos, reconciliação de movimento e modelo de predição *(Proposto)*
 - [ADR-0008](adr/pt/0008-validacao-wan-reutilizavel-e-integridade-de-evidencias.md) — Validação WAN reutilizável e integridade de evidências *(Proposto)*
+- [ADR-0009](adr/pt/0009-fronteira-de-determinismo-e-reprodutibilidade-do-sdk.md) — Fronteira de determinismo e contrato de reprodutibilidade do SDK *(Proposto)*
 
 ## Especificações técnicas anteriores
 

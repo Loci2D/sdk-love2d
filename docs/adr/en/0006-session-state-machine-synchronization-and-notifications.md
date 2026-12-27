@@ -8,7 +8,7 @@
 - **Date:** 2026-12-27 (decision baseline: 2026-12-26)
 - **Amends:** [ADR 0002](0002-netcode-packet-loss-resilience-and-auto-reconnect.md)
 - **Preserves:** [ADR 0003](0003-uplink-intent-reliability-and-wifi-horizon-calibration.md)
-- **Relates to:** [ADR 0004](0004-public-api-authoritative-identity-and-compatibility.md), [ADR 0005](0005-two-stage-session-replacement-and-transport-ownership.md), [ADR 0007](0007-exact-identifiers-movement-reconciliation-and-prediction-model.md)
+- **Relates to:** [ADR 0004](0004-public-api-authoritative-identity-and-compatibility.md), [ADR 0005](0005-two-stage-session-replacement-and-transport-ownership.md), [ADR 0007](0007-exact-identifiers-movement-reconciliation-and-prediction-model.md), [ADR 0009](0009-client-determinism-boundary-and-reproducibility.md)
 
 ## Context
 

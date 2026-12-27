@@ -8,7 +8,7 @@
 - **Data:** 2026-12-27 (base de decisão: 2026-12-26)
 - **Emenda:** [ADR 0001](0001-predicao-no-cliente-e-interpolacao-de-snapshots.md)
 - **Preserva:** [ADR 0003](0003-confiabilidade-uplink-e-calibracao-horizonte-wifi.md)
-- **Relaciona-se com:** [ADR 0004](0004-api-publica-identidade-autoritativa-e-compatibilidade.md), [ADR 0006](0006-maquina-de-estados-de-sessao-sincronizacao-e-notificacoes.md)
+- **Relaciona-se com:** [ADR 0004](0004-api-publica-identidade-autoritativa-e-compatibilidade.md), [ADR 0006](0006-maquina-de-estados-de-sessao-sincronizacao-e-notificacoes.md), [ADR 0009](0009-fronteira-de-determinismo-e-reprodutibilidade-do-sdk.md)
 
 ## Contexto
 
