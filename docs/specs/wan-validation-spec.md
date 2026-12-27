@@ -2,7 +2,7 @@
 
 **Proposed for Phase 7, Block 2 · Formal approval pending · SDK v0.6.9 is the baseline · Server v0.7.1**
 
-[ADR 0004](../adr/en/0004-local-identity-session-and-wan-sync.md) · [Delivery plan and K1–K8](phase7-block2-sdk-wan-plan.md) · [Session](session-lifecycle-spec.md) · [Prediction](prediction-reconciliation-spec.md) · [WAN validation](wan-validation-spec.md)
+[ADR 0008](../adr/en/0008-reusable-wan-validation-and-evidence-integrity.md) · [Delivery plan and K1–K8](phase7-block2-sdk-wan-plan.md) · [Session](session-lifecycle-spec.md) · [Prediction](prediction-reconciliation-spec.md) · [WAN validation](wan-validation-spec.md)
 
 Use this protocol to calibrate the SDK and evaluate a frozen candidate. Run the generic workloads without Arena. The [delivery plan](phase7-block2-sdk-wan-plan.md#acceptance-matrix) retains the server handoff and K1–K8. Treat published server v0.7.1 and the clean SDK package as integration inputs.
 

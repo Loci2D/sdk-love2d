@@ -8,7 +8,7 @@ O Bloco 2 usa a v0.6.9 como referência. Para integrar o SDK, consulte o [README
 
 ## Planejamento da fase 7
 
-Consulte a [ADR-0004](adr/pt/0004-identidade-local-sessao-e-sincronizacao-wan.md) para entender as escolhas e suas consequências. O [plano do Bloco 2](specs/phase7-block2-sdk-wan-plan.md) define a ordem das entregas. A [tabela de rastreabilidade](specs/phase7-block2-sdk-wan-plan.md#traceability) leva a cada grupo de requisitos e matriz de aceite. As especificações e o plano estão em inglês.
+Consulte as propostas [ADR-0004](adr/pt/0004-api-publica-identidade-autoritativa-e-compatibilidade.md) a [ADR-0008](adr/pt/0008-validacao-wan-reutilizavel-e-integridade-de-evidencias.md) listadas abaixo para entender as escolhas e suas consequências. O [plano do Bloco 2](specs/phase7-block2-sdk-wan-plan.md) define a ordem das entregas. A [tabela de rastreabilidade](specs/phase7-block2-sdk-wan-plan.md#traceability) leva a cada grupo de requisitos e matriz de aceite. As especificações e o plano estão em inglês.
 
 | Pergunta | Referência técnica |
 |---|---|
@@ -23,7 +23,11 @@ Cada especificação define o comportamento técnico proposto e seus testes. O p
 - [ADR-0001](adr/pt/0001-predicao-no-cliente-e-interpolacao-de-snapshots.md) — Predição local e interpolação de snapshots
 - [ADR-0002](adr/pt/0002-resiliencia-a-perda-de-pacotes-e-reconexao-automatica.md) — Resiliência e reconexão automática
 - [ADR-0003](adr/pt/0003-confiabilidade-uplink-e-calibracao-horizonte-wifi.md) — Confiabilidade de comandos e recuperação
-- [ADR-0004](adr/pt/0004-identidade-local-sessao-e-sincronizacao-wan.md) — Identidade local, ciclo de sessão e sincronização WAN
+- [ADR-0004](adr/pt/0004-api-publica-identidade-autoritativa-e-compatibilidade.md) — API pública, identidade local autoritativa e política de compatibilidade *(Proposto)*
+- [ADR-0005](adr/pt/0005-substituicao-de-sessao-em-duas-etapas-e-posse-do-transporte.md) — Substituição de sessão em duas etapas e posse do transporte *(Proposto)*
+- [ADR-0006](adr/pt/0006-maquina-de-estados-de-sessao-sincronizacao-e-notificacoes.md) — Máquina de estados de sessão, sincronização e notificações *(Proposto)*
+- [ADR-0007](adr/pt/0007-identificadores-exatos-reconciliacao-de-movimento-e-modelo-de-predicao.md) — Identificadores exatos, reconciliação de movimento e modelo de predição *(Proposto)*
+- [ADR-0008](adr/pt/0008-validacao-wan-reutilizavel-e-integridade-de-evidencias.md) — Validação WAN reutilizável e integridade de evidências *(Proposto)*
 
 ## Especificações técnicas anteriores
 

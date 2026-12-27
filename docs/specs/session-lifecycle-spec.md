@@ -2,7 +2,7 @@
 
 **Proposed for Phase 7, Block 2 · Formal approval pending · SDK v0.6.9 is the baseline · Server v0.7.1**
 
-[ADR 0004](../adr/en/0004-local-identity-session-and-wan-sync.md) · [Delivery plan and K1–K8](phase7-block2-sdk-wan-plan.md) · [Session](session-lifecycle-spec.md) · [Prediction](prediction-reconciliation-spec.md) · [WAN validation](wan-validation-spec.md)
+[ADR 0004](../adr/en/0004-public-api-authoritative-identity-and-compatibility.md) · [ADR 0005](../adr/en/0005-two-stage-session-replacement-and-transport-ownership.md) · [ADR 0006](../adr/en/0006-session-state-machine-synchronization-and-notifications.md) · [ADR 0007](../adr/en/0007-exact-identifiers-movement-reconciliation-and-prediction-model.md) · [Delivery plan and K1–K8](phase7-block2-sdk-wan-plan.md) · [Session](session-lifecycle-spec.md) · [Prediction](prediction-reconciliation-spec.md) · [WAN validation](wan-validation-spec.md)
 
 Use this contract for admission, identity, transport ownership, state replication, exact identifiers and failure handling. It also defines which committed state can authorize local control. The prediction specification owns movement replay. The validation specification owns network profiles, measurement and calibration.
 
