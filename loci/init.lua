@@ -29,8 +29,8 @@ local exporter_mod = require(prefix .. "telemetry.exporter")
 
 local loci = {
     -- Metadata
-    VERSION = "0.6.9",
-    COMPATIBLE_ENGINE_VERSION = "0.6.x",
+    VERSION = "0.7.0",
+    COMPATIBLE_ENGINE_VERSION = "0.7.x",
     SCHEMA_VERSION = 1,
     entities = {},
     obstacles = {},

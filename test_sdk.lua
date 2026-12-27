@@ -169,8 +169,8 @@ loci._dispatch_raw_packet(loci._active.codec.encode("loci2d.ServerPacket", {
 assert(intent_rejected_called, "on_intent_rejected must be triggered")
 
 -- Test version metadata
-assert(loci.VERSION == "0.6.9", "loci.VERSION should be 0.6.9")
-assert(loci.COMPATIBLE_ENGINE_VERSION == "0.6.x", "loci.COMPATIBLE_ENGINE_VERSION should be 0.6.x")
+assert(loci.VERSION == "0.7.0", "loci.VERSION should be 0.7.0")
+assert(loci.COMPATIBLE_ENGINE_VERSION == "0.7.x", "loci.COMPATIBLE_ENGINE_VERSION should be 0.7.x")
 
 -- Test netcode configuration defaults (ADR 0001)
 assert(loci.netcode ~= nil, "loci.netcode table must exist")
@@ -805,7 +805,7 @@ loci._mock_time = nil
 -- 6.1 Direct require("loci") parity check
 local direct_loci = require("loci")
 assert(direct_loci == loci, "require('loci') must return the exact same instance as require('loci_client')")
-assert(direct_loci.VERSION == "0.6.9", "direct_loci.VERSION must be 0.6.9")
+assert(direct_loci.VERSION == "0.7.0", "direct_loci.VERSION must be 0.7.0")
 
 -- 6.2 Entity submodule direct test
 local entity_mod = require("loci.entity")
