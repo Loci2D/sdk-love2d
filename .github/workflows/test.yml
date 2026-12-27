@@ -53,3 +53,6 @@ jobs:
 
       - name: Slice 4 atomic snapshots and geometry (masks 0, 1, 2 and 3)
         run: bash tests/slice4/run.sh
+
+      - name: Slice 5 movement, interpolation and directed evidence
+        run: bash tests/slice5/run.sh
