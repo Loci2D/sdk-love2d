@@ -16,6 +16,10 @@ Option B separates mandatory correctness, empirical thresholds and diagnostics. 
 
 **G1 · Functional correctness.** Require 100% of the existing SDK suite and K1–K8 to pass. Fail on any wrong identity, cross-room or cross-epoch contamination, partial snapshot commit, tick or ACK regression, incorrect or repeated callback, replay of consumed input, credential disclosure, runtime failure or breach of decisions 2–4. Exercise these guarantees throughout the applicable fault scenarios, including stress.
 
+For the [SL-02 cases](session-lifecycle-spec.md#sdk-review-sl-02-acceptance-matrix) use a generic change-only consumer. In R-05 evidence distinguish requests to resample from actual fresh sends, safety stops and SDK retries. Record revision changes by local observation ordinal without exporting opaque values. Include recovery within one update and across updates. Reserve Arena integration for Block 3.
+
+For [SL-03](session-lifecycle-spec.md#sdk-review-sl-03-acceptance-matrix) pair controlled commits with a live UDP run against v0.7.1. Hold a real movement from the previous client, preserve its source address across simulated process restart and release it only after the R-02 floor is committed. Verify the intervening future ACK on distinct ticks. Rebind from a distinct address and match the first fresh movement send to the new epoch's authoritative ACK. Correlate actual sends and commits in `events.csv` and `telemetry.csv` with the SL-03.7 fields, local bounds and callback outcomes. Reconstruct the streak, operation count and rearming independently. Preserve exact decimal values without storing credentials. A socket change, readiness or visible displacement alone cannot prove server consumption.
+
 **G2 · Network profiles and G3 · Correction limits.** Values for jitter, loss and reordering apply independently in each direction. The table lists nominal round-trip time and the base delay to inject on each leg. Measure effective RTT. Stress also exercises loss bursts and 6.2 s outages. Distinguish link interruption from an application pause.
 
 | Profile | RTT (ms) | One way (ms) | Jitter (ms) | Loss | Reordering | P95 (world_units) | P99 (world_units) | Max (world_units) | Unwarranted hard snaps |
@@ -163,6 +167,134 @@ Keep calibration seeds separate from blind acceptance. When a threshold changes,
 | GEN6 | Separate runner, simulator, collector and evaluator from scenario scripts. QA configuration requires no new gameplay API. |
 | GEN7 | Prove reuse with a second generic scenario varying rate, scale and movement behavior on the same infrastructure. |
 | GEN8 | Keep dependencies one-way. Arena consumes the SDK in Block 3. SDK acceptance requires no Arena checkout, maps, assets or scripts. |
+
+### Temporal reconciliation evidence
+
+For the [18 PR-01 cases](prediction-reconciliation-spec.md#sdk-review-pr-01-acceptance-matrix), use the existing bounded R-05 artifacts. In `events.csv` correlate sanitized binding and generation, decision and actual send, tick and ACK, original receipt, processing and commit, reference tick and local instant, rate, RTT observation and mapping changes. Record estimate availability and quality, chosen step boundary, offset, comparison target, selected interval identifiers and durations, and any suppression or fallback cause. Preserve exact identifiers and omit raw model contexts. Distinguish local cancellation from loss after dispatch.
+
+In `telemetry.csv` retain the reconstructed duration and both positions at the common instant before smoothing for each eligible sample. Preserve unavailable time by cause. Under R-06 use frozen inputs and recorded steps to recompute selection, duration, offset, residual and coverage independently. A retry against the same commit cannot add a second sample. Compare estimated timing with controlled ground truth where available. Never score misaligned states, deduct the offset from G3 error or record zero for an unavailable comparison. Missing required evidence remains `INVALID`.
+
+Calibrate adjustment bounds, quality criteria and alignment on both generic scenarios at fixed and variable rates, including asymmetry, jitter, delayed processing, pauses and cadence changes. Freeze the method before blind acceptance. Report error and unavailable coverage in `results.json` and `summary.md` under the existing G3 and R-06 thresholds. Keep the current four artifacts and budgets.
+
+### Authoritative fallback evidence
+
+For the [18 PR-02 cases](prediction-reconciliation-spec.md#sdk-review-pr-02-acceptance-matrix) link sanitized binding, generation and interval identifiers to the PR-01 records. In `events.csv` distinguish capture, attempted and completed integration, discarded work and publication. Record cause entry and clearance independently, the outstanding sequence bound, any unavailable time range without a send, and the anchor, suffix and conditions used for recovery. Record resource identifiers without raw game data.
+
+In `telemetry.csv` retain counts, occupancy peaks, active and unavailable durations and concurrent causes. Recompute R-06.4 coverage from the independent eligibility schedule. Capture alone earns no active time. Replaying a step later cannot retroactively credit fallback time or multiply coverage. Preserve each cause's duration and use the union of overlapping outages within expected activity for total unavailable time. For example, a gap over 0–80 ms and missing geometry over 50–100 ms block 100 ms in total when the entire period is eligible. Verify counts, causes, durations and coverage in `results.json` and `summary.md` with the existing R-05 limits and verdict rules.
+
+### Reconstruction invalidation evidence
+
+For the [18 PR-03 cases](prediction-reconciliation-spec.md#sdk-review-pr-03-acceptance-matrix) link attempts to PR-01 timing and PR-02 fallback observations in R-05 `events.csv`. Use sanitized local ordinals for the operation, binding, owner, model generation, playable period, selected anchor and required history. Record the target, relevant checkpoint, invalidation cause, discarded or published outcome and any later retry. Keep the public revision opaque. Never serialize its value or raw consumer data.
+
+Use `telemetry.csv` to reconcile attempted replay integrations per update, including work discarded after exceptions, reentry or handoff. Under R-06 independently reconstruct eligibility from transitions, verify the absence of stale publication and check committed ACKs and baselines separately. Verify that unrelated changes preserve eligible work. Reconcile causes, counts, recovery and cost with `results.json` and `summary.md` within the existing evidence limits.
+
+### Custom model contract evidence
+
+Run the [24 PR-04 cases](prediction-reconciliation-spec.md#sdk-review-pr-04-acceptance-matrix) with the extracted SDK on both runtimes and descriptors. Include the legacy handler, disabled prediction, a directional reference and a second acceleration and deceleration game. Use independent expected positions and velocities in declared units. Verify both examples and the public API documentation against the package.
+
+In R-05 `events.csv` correlate sanitized registration, model version and generation, independent policy outcome, input kind, actual sends, callback phase, collision owner, geometry version and suppression or isolation cause. Record callback counts, applicable rates, steps and common-instant observations in `telemetry.csv`. Exclude raw contexts, game properties and callback errors. Under R-06 recompute conversions, collision counts, authorization and replay results independently. Check `results.json` and `summary.md` within existing limits. A local policy denial is distinct from a server rejection.
+
+### Physical and visual evidence
+
+Run the [20 PR-05 cases](prediction-reconciliation-spec.md#sdk-review-pr-05-acceptance-matrix) with identical physical inputs and controlled presentation changes. In R-05 `telemetry.csv` record the common-instant pre-correction and reconciled positions, raw physical error, presented position, offset magnitude and elapsed visual time. Track convergence duration, authoritative fallback and coverage separately. In `events.csv` correlate eligible commits and invalidations with discarded corrections, offset rebases, visual limits, forced displacements and hard snaps by cause, including the accumulated-offset guard.
+
+Under R-06 independently recompute G3 from physical samples before smoothing or clamps. Reconstruct visual decay and convergence from the configured thresholds, rate and elapsed intervals. Count each elapsed interval once, including updates with multiple commits. Verify snap causes against the scenario and flag unwarranted snaps even when the offset guard triggered. Never give active prediction credit for visual convergence during fallback. Check both sets of results in `results.json` and `summary.md` under the existing R-05 limits.
+
+### Movement decision evidence
+
+For the [24 PR-06 cases](prediction-reconciliation-spec.md#sdk-review-pr-06-acceptance-matrix) use standalone keyboard, click and mixed-control traces. In R-05 `events.csv` correlate sanitized owner and decision ordinals, mode changes, policy outcomes, cancellation, scheduling, actual dispatch, loss, observed delivery, committed movement ACKs and validated rejections. Record prediction opt-in and fallback separately. Keep expected targets in controlled fixtures. Avoid exporting raw user inputs, game data or credentials.
+
+Verify switches between modalities, ordering and Lua outcomes against v0.7.1 over real UDP. Use [the two server ordering controls](https://github.com/Loci2D/loci2d/blob/v0.7.1/tests/move_sequence_ordering_test.rs#L228-L360) and controlled Lua games with acceptance, refusal and an absent navigation handler. Distinguish pre-dispatch cancellation from lower-sequence delivery after a newer command. Observe actual server motion, remaining movement after lost destinations and stop consumption independently of client presentation and ACKs.
+
+Under R-06 reconcile command, retry and cancellation counts against `telemetry.csv`, `results.json` and `summary.md`. Exercise both runtimes and descriptors across the R-03 profiles with appropriate peers or fixtures. Keep the unscoped path free of movement ACK dependencies. Report injected destination loss separately from SDK drops. A lost request never proves a modality change on the server.
+
+### Temporal alignment evidence
+
+Run the [20 PRC-01 cases](prediction-reconciliation-spec.md#sdk-review-prc-01-acceptance-matrix) with alignment-capable directional and acceleration/deceleration references. Exercise omission and refusal separately. Calibrate the 50 ms ceiling and numerical tie rule before acceptance. Use a 30 Hz server with clients at 30, 60, 120, 144 and 240 Hz and variable cadence. Sweep phases of 0, 1, 5 and 10 ms plus near-boundary instants. Include asymmetry, batching, stops, restriction changes and collisions. Freeze the clocks, phase convention, model inputs and expected activity independently of SDK output.
+
+In R-05 `events.csv` correlate each sanitized commit and attempt with the estimated instant, containing interval, boundary, target, requested offset, capability, outcome, cause and charge. Separate exact anchors, required alignments, entered calls, completions, refusals and discarded work. In `telemetry.csv` retain work totals, unavailable durations by cause and physical error at the boundary against independent ground truth where available. Reconstruct the alignment and suffix independently. Reconcile counts, costs and distributions with `results.json` and `summary.md` within the existing limits.
+
+Alignment success rates are diagnostic. Preserve the full common-instant G3 residual before smoothing and the ordinary sample minimum (1,000 per full run). No zero imputation, subtraction of alignment error, duplicate samples for retries or retroactive coverage. Apply R-06.4 to eligible simulated time, counting overlapping outages once. For 115 fully eligible seconds, the initial LAN, light, nominal and adverse floors allow at most 1.15, 2.30, 5.75 and 11.50 seconds of unavailability respectively. Recompute from actual expected duration for other schedules. Missing required evidence is `INVALID`.
+
+### Gameplay rejection evidence
+
+Run the [24 PRC-02 cases](prediction-reconciliation-spec.md#sdk-review-prc-02-acceptance-matrix) with deterministic delivery schedules and real UDP against v0.7.1. Use controlled Lua refusals and independent server observations to distinguish a lost response, a skipped send, a refusal and normal consumption. Reverse delivery order and inject loss and duplicates. Include both generic models and applicable positional and disabled controls. Verify scoped ownership across replacement and ambiguous unscoped traffic separately.
+
+In R-05 `events.csv` link sanitized binding, decision, exact send identity and category to actual dispatch, receipt, processing, correlation expiry or eviction, one-use consumption, watchdog credit, callback order, committed ACK, affected intervals and subsequent dispatch. Record causes without free-form text, secrets or raw context. In `telemetry.csv` report correlation occupancy and age separately from pending history, invalidations, attempted replay cost, unavailable durations and recovery. Verify the [independent limits](session-lifecycle-spec.md#gameplay-response-correlation) including churn across repeated saturation.
+
+Reconstruct attribution, ownership, corrections and eligible time outside the SDK. Reconcile `results.json` and `summary.md` against the two traces within existing R-05 bounds. A rejection supplies neither RTT nor a G3 sample. Count eligible snapshot comparisons only once, retain refused-motion outcomes and apply R-06.4 to the union of outages within independently expected activity. A refusal cannot retroactively redefine eligibility. Preserve the existing verdict and evidence rules.
+
+### Historical context evidence
+
+Run the [24 PRC-03 cases](prediction-reconciliation-spec.md#sdk-review-prc-03-acceptance-matrix) with the extracted package on Lua 5.1 and LuaJIT and both descriptors. Use both generic models, known empty and missing geometry, successive complete versions, temporary access failure and actual loss. Change live data after capture. Check callback scope, historical obstacle order, alignment across version transitions and a refusal during reconstruction. Include variable cadence, saturation, reentry, replacement and repeated teardown.
+
+In R-05 `events.csv` link sanitized interval, binding, generation and resource identifiers to capture outcome, acquisition, invalidation, release, final release, affected send or time range and recovery anchor. Distinguish lost data from blocked access, unavailable alignment, refusal of a gameplay command and exhausted work. Export no raw context, geometry, properties, handles or callback text. In `telemetry.csv` track individual costs, shared bytes by distinct retained resource, intra-update aggregate peaks, live claims, heap peaks, fallback durations and replay work. Separate active geometry and pending assembly from historical charges.
+
+Freeze the [sizing rule](prediction-reconciliation-spec.md#context-representation-and-accounting) and fixture sizes before acceptance. Recompute occupancy from independent inputs and lifetime events, including short-lived peaks and the final release without relying on garbage collection. Check the 62 and 94 KiB examples and both byte boundaries. Reconcile counts, causes, recovery, heap measurements and R-06.4 time coverage with `results.json` and `summary.md` under existing R-05 limits. A capture, blocked attempt or retry cannot earn extra coverage or generate a new G3 sample.
+
+### Geometry transition evidence
+
+Run the [24 PRCC-01 cases](prediction-reconciliation-spec.md#sdk-review-prcc-01-acceptance-matrix) for both generic models. Freeze independent geometry changes, authoritative ticks, delivery schedules, dependencies and expected movement windows before scoring. Use controlled boundary evidence for the positive transition case. Keep the evaluator's ground truth private from the SDK. Exercise ambiguous transitions over published v0.7.1 UDP without assuming the protocol supplies an activation timestamp.
+
+| Geometry workload | Purpose | Acceptance treatment |
+|---|---|---|
+| Stable geometry | Detect needless blocking with steady movement and no version change | Preserve all applicable profile gates. |
+| Controlled transitions | Vary timing, order, loss, repair, clear, wrap and dependency, including values derived from geometry | Require compatibility, atomicity and recovery checks. Apply existing quality and coverage gates to required runs. |
+| Frequent changes | Measure repeated revision churn, resource pressure and outage sensitivity | Initially diagnostic for calibration of empirical performance. Keep evidence integrity, resource bounds and functional invariants mandatory. |
+
+In R-05 `events.csv` correlate sanitized binding, snapshot tick and revision, historical resource identity, capture dependency, chunk transmission and delivery, assembly, timing evidence, selected spans, causes, invalidations and resumed publication. In `telemetry.csv` retain offset, charged work, blocked duration by cause and total outage. Recompute the [compatibility matrix](prediction-reconciliation-spec.md#geometry-compatibility-matrix) from evidence available to the SDK at each decision. Check the actual physical outcome against the independent scenario as well.
+
+Keep the R-06 obstacle recovery endpoint at complete expected geometry. Separately record when dependent prediction becomes available again through a complete eligible publication. Use the same fault and link restoration references where applicable. Report any delay after assembly, independent blockers, natural recovery without a request and episodes with no prediction interruption separately. A new anchor can restore compatibility with an unchanged ACK. Never stop the prediction clock solely because assembly finished or count a retry as another G3 sample.
+
+Verify both timelines and R-06.4 coverage independently in `results.json` and `summary.md`. Count the union of outages within the frozen eligible schedule. For example, twelve disjoint 100 ms pauses in 115 eligible seconds leave about 98.96% coverage, below the initial LAN floor. Keep the full precision for verdicts. Preserve the existing four artifacts, thresholds, sample minima, repair deadlines, G5 totals and verdict rules. Budget focused calibration separately.
+
+### Context reuse evidence
+
+Run the [20 PRCC-02 cases](prediction-reconciliation-spec.md#sdk-review-prcc-02-acceptance-matrix) with both generic models on the extracted package, both runtimes and both descriptors. Freeze the independent physics reference, tolerance, eligibility schedule and comparison instants before acceptance. Keep the same authoritative starting state, original step durations, external forces, restrictions, applicable historical geometry and later eligible decisions in each pair.
+
+| Controlled trace | Independent expectation |
+|---|---|
+| A · Correlated rejection | Exclude only the refused effect while preserving elapsed time and independent motion. |
+| B · Effect absent | Evolve the same intervals without that effect. Keep later commands at their original instants. |
+| Negative control | Deliberately leak the refused effect through retained context in an isolated fixture. The evaluator must detect the resulting divergence. |
+
+Once the refusal is known, compare the reconstructed positions and velocities at each eligible common instant before smoothing, including intermediate steps so a later collision cannot hide a transient error. Live predictions before delivery may differ. Retain those observations for ordinary G3 and coverage rules without retroactively changing them. A late refusal of already reconciled work cannot trigger a second correction for the test. Require A and B to match each other and the independent reference when the command has no other authoritative effect. Compare wire activity, callbacks, ACKs and work charges against their own trace expectations. A refusal may legitimately change those observations. Check unavailable comparisons and expected fallback separately. An unintended refusal to simulate cannot earn an equivalence pass.
+
+For example, start at position 0 with velocity 10 units/s and two 50 ms steps, updating velocity before position. Exclude a refused acceleration of +100 units/s², then apply an eligible −100 units/s². Both valid traces yield `(x, vx) = (0.50, 10)` then `(0.75, 5)`. Leaking the first acceleration yields `(0.75, 15)` then `(1.25, 10)`. Detect the negative control independently and exclude its synthetic trajectory from ordinary G3 and coverage populations. Failure to detect it fails the functional check. Missing required evidence remains `INVALID`.
+
+Repeat with direction, braking, deceleration, navigation, terrain changes, collisions and independent authoritative modifiers. For incompatible geometry, first verify the required fallback and absence of partial publication. Compare equivalent motion only once both paths are eligible, with the refusal still excluded. Keep a separate compatible run where the leaked effect is observable. Exercise [PRCC-01 compatibility](prediction-reconciliation-spec.md#geometry-compatibility-matrix) before and after rejection and on retry. In R-05 `events.csv` correlate sanitized pair, interval, decision, effective input kind, operation, resource identity, invalidation and publication. In `telemetry.csv` preserve kinematics, work and active or unavailable time. Keep raw contexts, properties and callback payloads out of all artifacts. Verify `results.json` and `summary.md` independently with the existing R-06 rules. Intermediate QA comparisons never create extra G3 samples or coverage.
+
+### Movement ACK evidence
+
+Run the [SL-05 matrix](session-lifecycle-spec.md#sdk-review-sl-05-acceptance-matrix) on Lua 5.1 and LuaJIT with the actual loader, one descriptor path accessible per fresh process. Repeat from the extracted SDK outside the checkout. Record the runtime, loaded descriptor identity, decoder mode, peer profile and capability mask. Use independent wire bytes for omitted zero, explicit zero, positive controls, adjacent large values and the unsigned maximum. Use historic schemas to generate peer fixtures only, except deliberate stale-local negative controls. Verify both loader paths reject incompatible structures before sending.
+
+In the existing R-05 artifacts record availability separately from exact decimal ACK values. Preserve an available zero and exclude unavailable samples from ACK statistics. Correlate fragment acceptance or rejection, SL-01 activity, atomic commits, SL-03 streak changes and actual retirement by scoped ordinal. Check candidate failure and unrelated codec settings. Runtime and loader combinations are execution dimensions of the same 16 cases.
+
+### Exceptional recovery evidence
+
+For [SLC-01](session-lifecycle-spec.md#slc-01-exceptional-rebind-precedence) link the recovery type and owner, originating binding, incident and candidate by sanitized identifiers in R-05 `events.csv`. Record contradiction confirmation, first actual candidate dispatch, last eligible activity on A, both absolute deadlines, processing times, expired causes, selected cause, candidate survival or cancellation, suppression reason for any competing recovery and the terminal outcome. Preserve send counts, promotion and closure events without logging credentials.
+
+Under R-06 reconstruct both deadlines from the original observations, compare them before looking at processing order and replay ownership changes. Distinguish an exact tie from two deadlines first noticed in the same update. Check that A's activity never renews B, surviving B retains its remaining budget, and an expired incident cannot start an ordinary recovery. Verify the [16 cases](session-lifecycle-spec.md#sdk-review-slc-01-acceptance-matrix), including late remote transfer, reversed timer enumeration and independent post-promotion deadlines. Keep SL-04 admission statistics separate from exceptional attempts.
+
+### Gameplay suspension evidence
+
+For the [18 SLC-02 cases](session-lifecycle-spec.md#sdk-review-slc-02-acceptance-matrix), use a generic consumer. Record operational state separately from public gameplay eligibility. In the existing R-05 artifacts correlate sanitized binding, cause, suspension start and duration, blocked attempts by category, canceled sends, suppressed stops, authoritative commits, revision transitions and first fresh movement consumed. Keep evidence bounded under R-05. A blocked call creates no movement send or simulated interval. Account for suspended time explicitly when reporting prediction coverage.
+
+In the live v0.7.1 run measure authoritative position and velocity before, during and after transfer independently of local prediction. Report any continued movement and its duration or the observation bound if still moving. Verify consumption by a committed ACK tied to a real new-epoch movement. Separately verify the actual effect in a directional scenario with no external forces or movement restrictions, including a lost first neutral packet. Neither a hidden player nor the epoch transition proves a stop. Use this evidence to assess any need for server changes.
+
+### Exceptional notification evidence
+
+For the [18 SLC-03 cases](session-lifecycle-spec.md#sdk-review-slc-03-acceptance-matrix), correlate the existing recovery and suspension records in R-05 `events.csv` by sanitized incident, owner and generation. Record private purpose separately from public classification. Capture logical transition time, processing and dispatch times, event order, actual loss, candidate eligibility at loss and dispatch, restoration due and consumed, and the public code and context where applicable. Distinguish suppressed events, absent handlers, successful delivery, protected errors and reentry using bounded categories. Record public readiness and revision ordinal before handler entry and the consumer's resampling count after update.
+
+Under R-06 reconstruct expected events from deadlines, ownership and committed worlds independently of handler output. Compare counts, ordering, live flags and suppression reasons, including exact ties, unequal accumulated expirations and cancellation. Verify that no new automatic window or blocked gameplay datagram appears. Keep the existing artifact limits, redaction and incomplete-evidence rules. Never export credentials, raw handler errors or mutable game data.
+
+### Automatic reconnect evidence
+
+For [SL-04](session-lifecycle-spec.md#sl-04-automatic-reconnect-window), record the last eligible transport activity, `t_fault`, logical watchdog deadline, `t_detected`, actual send times and ordinals, `t_link_restored`, confirmation and first restored `READY` or terminal failure. In R-05 `events.csv` distinguish scheduled, dispatched, dropped and processed work. Record pauses and detection lateness. An application pause without link failure has no link-restoration timestamp. Preserve missing events and the sanitized operation and binding identifiers.
+
+Reconstruct the watchdog decision, backoff, latest response correlation, remaining margin, send count, promotion and subsequent deadlines independently. Use the actual trace for verdicts and compare with the nominal schedule only under its stated assumptions. Keep automatic admission and restoration separate from the R-06.5 keyframe and obstacle repair P95 populations. Retain evidence of early termination under R-05.6. An external cutoff with incomplete evidence yields `INVALID` and cannot substitute for an SDK timeout.
+
+Record server configuration and correlate client observations with server-side activity, grace entry or expiry, binding transfer, epoch and identity in the existing artifacts. Distinguish active rejoin, active rebind, grace resume, fresh admission and failure. Use event order and scoped identifiers across processes without subtracting timestamps from unrelated monotonic clocks. Exercise both continuous updates with loss in both directions and paused updates with controlled delivery. Keep durations configurable.
 
 ### SDK review R-06 acceptance matrix
 
