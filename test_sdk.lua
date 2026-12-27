@@ -15,8 +15,18 @@ local transport = require("loci.network.transport")
 local wire = {}
 loci._clock = require("loci.clock").new(function() return 2 end)
 if not ok_pb then
-    local function identity(_, packet) return packet end
-    schema.prepare = function() return true, {encode = identity, decode = identity} end
+    local geometry = {}
+    local function encode(kind, packet)
+        if kind ~= "loci2d.WorldState" then return packet end
+        local key = tostring(packet)
+        geometry[key] = packet
+        return key
+    end
+    local function decode(kind, packet)
+        if kind=="loci2d.WorldState" then return geometry[packet] end
+        return packet
+    end
+    schema.prepare = function() return true, {encode = encode, decode = decode} end
 end
 transport.create_udp = function()
     return {
@@ -315,19 +325,13 @@ loci._mock_time = nil
 -- Phase 2 Unit Tests: Client-Side Prediction for Local Player Avatar
 -- ============================================================================
 
-local hero = loci.entities[10]
-assert(hero ~= nil, "local player entity (10) must exist")
-assert(hero:is_local_player() == true, "hero must be identified as local player")
-
--- Reset hero position to (100, 100)
-hero.x = 100.0
-hero.y = 100.0
-hero.server_x = 100.0
-hero.server_y = 100.0
-hero._error_x = 0
-hero._error_y = 0
-loci.server_tick_rate = 30.0
-seed_world(loci._now())
+loci._send_intent = orig_send_intent
+-- Seed private physics through a real commit. Public coordinates are visual only.
+admit(10)
+loci._handle_world_state({tick=37,entities={{id=10,name="Player_Hero",
+    position={x_bits=100*65536,y_bits=100*65536}}}},0)
+local hero = assert(loci.get_my_entity())
+assert(hero:is_local_player())
 
 -- 1. Test immediate velocity update on send_move
 loci.send_move(1, 0)
@@ -353,6 +357,10 @@ assert(hero.vx == 0, "hero.vx should be 0 on stop")
 assert(hero.vy == 0, "hero.vy should be 0 on stop")
 loci.update(0.100)
 assert(math.abs(hero.x - 118.0) < 0.001, "hero.x should remain unchanged after stopping")
+
+loci._mock_time = 2.3
+loci._handle_world_state({tick=46,entities={{id=10,name="Player_Hero",
+    position={x_bits=118*65536,y_bits=100*65536}}}},loci._active.movement.last)
 
 -- 4. Test dynamic move_speed adaptation
 hero.properties["move_speed"] = 5.0
@@ -393,11 +401,12 @@ local state_reconcile_small = {
         }
     }
 }
-loci._handle_world_state(state_reconcile_small)
-assert(math.abs(hero.x - 118.0) < 0.001, "small error (<2px) should not jitter local position")
+loci._mock_time = 2.6
+loci._handle_world_state(state_reconcile_small,0)
+assert(math.abs(hero.x - 118.5) < 0.001, "small correction must publish immediately without an offset")
 assert(hero._error_x == 0, "_error_x should be 0 on negligible error")
 
--- Server sends snapshot with moderate divergence: server says (125.0, 115.0) -> delta = 7.0px (>2px, <50px)
+-- Server sends snapshot with moderate divergence: server says (125.0, 115.0) -> delta = 6.5px (>2px, <50px)
 local state_reconcile_moderate = {
     tick = 56,
     entities = {
@@ -410,22 +419,24 @@ local state_reconcile_moderate = {
         }
     }
 }
-loci._handle_world_state(state_reconcile_moderate)
-assert(math.abs(hero._error_x - 7.0) < 0.01, "_error_x should record moderate delta for smoothing, got " .. tostring(hero._error_x))
+loci._mock_time = 2.6+1/30
+loci.update(1/30)
+loci._handle_world_state(state_reconcile_moderate,0)
+assert(math.abs(loci._active.physics.ox + 6.5) < 0.01, "visual offset should rebase from the previous presentation")
 
 -- Advance update(dt) to let error decay exponentially towards 125.0
 loci.update(0.100)
 assert(hero.x > 118.0 and hero.x < 125.0, "hero.x should smoothly decay towards server position, current: " .. tostring(hero.x))
 -- After several frames, error decay converges completely
 for _ = 1, 30 do
-    loci.update(0.016)
+    loci.update(0.012)
 end
 assert(math.abs(hero.x - 125.0) < 0.05, "hero.x should converge to 125.0 after decay, got " .. tostring(hero.x))
-assert(hero._error_x == 0, "_error_x should clear once decayed")
+assert(math.abs(loci._active.physics.ox)<0.01, "visual offset must decay")
 
 -- Server sends critical rubberband/teleport (>50px, e.g. x = 300.0)
 local state_reconcile_snap = {
-    tick = 57,
+    tick = 69,
     entities = {
         {
             id = 10,
@@ -436,7 +447,8 @@ local state_reconcile_snap = {
         }
     }
 }
-loci._handle_world_state(state_reconcile_snap)
+loci._mock_time = 2.6+14/30
+loci._handle_world_state(state_reconcile_snap,loci._active.movement.last)
 assert(math.abs(hero.x - 300.0) < 0.001, "hero.x should hard snap to 300.0 on discrepancy > 50px")
 
 -- 7. Test custom prediction handler hook
@@ -481,7 +493,9 @@ local state_horizon_base = {
         }
     }
 }
-loci._handle_world_state(state_horizon_base)
+admit(10)
+loci._handle_world_state(state_horizon_base,0)
+hero = loci.get_my_entity()
 assert(loci._last_state_received_time == 100.000, "state receive time should be 100.000")
 
 -- Start moving right at speed = 3.0 * 30 = 90 px/s
@@ -503,7 +517,7 @@ assert(math.abs(hero.x - 509.0) < 0.001, "hero.x must NOT advance when predictio
 -- At mock_time = 100.500 (500ms silence): still starved
 loci._mock_time = 100.500
 loci.update(0.250)
-assert(math.abs(hero.x - 509.0) < 0.001, "hero.x must remain frozen at 509.0 without new server state")
+assert(hero.x==500 and not loci.get_my_entity(), "stall must clear speculative presentation")
 
 -- Server communication recovers at t = 100.600
 local state_horizon_recover = {
@@ -753,6 +767,7 @@ assert(type(loci.get_tick_hz) == "function", "loci.get_tick_hz must exist")
 assert(type(loci.toggle_debug_overlay) == "function", "loci.toggle_debug_overlay must exist")
 assert(type(loci.export_network_stats_csv) == "function", "loci.export_network_stats_csv must exist")
 
+loci.disconnect() -- Manual samples are offline controls only.
 loci.record_rtt(45.5)
 assert(loci.get_ping() == 45.5, "loci.get_ping() should return 45.5")
 assert(loci.get_rtt() == 45.5, "loci.get_rtt() should return 45.5")
@@ -930,6 +945,8 @@ do
     assert(diff_ent.properties.team == nil, "removed key must be cleared from entity.properties")
 
     -- Integration test via loci._handle_world_state and loci.on_property_changed
+    loci._mock_time = 620.0
+    admit(10)
     local saved = {
         entities = loci.entities,
         entities_cache = loci._entities_list_cache,
@@ -1147,7 +1164,9 @@ local s7_intents = {}
 local orig_s7_send = loci._send_intent
 loci._send_intent = function(intent)
     table.insert(s7_intents, intent)
+    return orig_s7_send(intent)
 end
+loci._mock_time = 1000.000
 admit(700, "Player_S7")
 loci._handle_world_state({tick = 100, entities = {{id = 700, name = "Player_S7"}}})
 local s7_ent = loci.entities[700]
@@ -1218,8 +1237,10 @@ loci.update(0.016)
 assert(#s7_intents == 3, "must NOT emit idle stop packets beyond stop_redundancy_count")
 
 -- 7.4 500ms default prediction horizon absorbs 400ms Wi-Fi contention micro-stall
-s7_ent.x = 100.0
-s7_ent.y = 0.0
+loci._mock_time = 1002.000
+admit(700,"Player_S7")
+loci._handle_world_state({tick=160,entities={{id=700,name="Player_S7",position={x_bits=100*65536}}}},0)
+s7_ent = loci.get_my_entity()
 loci.send_move(1, 0)
 seed_world(1002.000)
 loci._last_heartbeat_time = 1002.000
@@ -1257,7 +1278,7 @@ loci._handle_world_state({
             properties = {}
         }
     }
-})
+}, loci._active.movement.last)
 s7_ent = loci.get_my_entity()
 assert(entity_available_in_callback == true, "get_my_entity() must return populated entity inside on_reconnected")
 assert(entity_name_in_callback == "Player_S7", "on_reconnected must see the authoritative entity name")
@@ -1496,6 +1517,7 @@ loci.my_entity_id = nil
 loci.obstacles = {}
 loci._obstacles_list_cache = nil
 
+admit(900,"ObsTester")
 loci._handle_world_state({
     tick = 310,
     _receive_time = 2001.000,

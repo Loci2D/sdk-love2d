@@ -813,8 +813,13 @@ for _, id in ipairs({"9007199254740993",2,1}) do
     table.insert(frame.world_state.obstacles,{id=id, shape="OBSTACLE_CIRCLE",is_solid=true,
         radius_bits=65536,position={x_bits=65536*10}})
 end
+-- Seed the collision probe from a committed origin at the local target.
+frame.world_state.entities[1].position.x_bits = 0
+time=1/30
 world(a,1)
 deliver(a,snapshot(a,1))
+time=2/30
+sdk.update(time)
 deliver(a,frame)
 local obstacles = sdk.get_obstacles()
 assert(obstacles[1].id == 1 and obstacles[2].id == 2 and obstacles[3].id == "9007199254740993")
@@ -827,9 +832,9 @@ require("loci.netcode.prediction").resolve_obstacle_collisions(body,obstacles,2)
 assert(math.abs(body.x-1) < 1e-9) -- reverse traversal would yield -1
 saved = revision()
 queue(a,snapshot(a,3))
-step(.5)
+step(.5+2/30)
 assert(revision() ~= saved and revision() and #sends("move") == 2)
-step(4.5)
+step(4.5+2/30)
 check(1,"loss","auto_reconnect",true)
 a = confirm(sdk._candidate,"resumed")
 world(a,4)

@@ -124,14 +124,13 @@ function prediction_module.resolve_obstacle_collisions(entity, obstacles, entity
     local radius = entity_radius or entity_mod.get_radius(entity)
     if radius <= 0 then return end
 
-    if #obstacles > 0 then
-        for _, obs in ipairs(obstacles) do
-            resolve_single_obstacle(entity, obs, radius)
-        end
-    else
-        for _, obs in pairs(obstacles) do
-            resolve_single_obstacle(entity, obs, radius)
-        end
+    local ordered = {}
+    for key, obs in next, obstacles do
+        ordered[#ordered+1] = {id=obs.id or key, value=obs}
+    end
+    table.sort(ordered, function(a,b) return ids.compare_ids(a.id,b.id) end)
+    for _, entry in ipairs(ordered) do
+        resolve_single_obstacle(entity, entry.value, radius)
     end
 end
 

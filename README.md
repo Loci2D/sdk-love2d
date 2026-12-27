@@ -62,6 +62,19 @@ The SDK publishes a tick only after validating the entire snapshot and merging a
 
 A compact snapshot can arrive before its obstacle chunks. The last complete geometry stays visible while the SDK requests missing data and pauses collision-dependent prediction. Gameplay can continue. Only a complete empty revision clears versioned geometry. Capacity overflow or exhausted repair ends the binding with `obstacle_sync_failed` in phase `obstacles`.
 
+### Movement and prediction
+
+Call `loci.send_move(dx, dy)` for a direction and `loci.send_move(0, 0)` to stop. A direction keeps its 100 ms refresh. A transition to stop allows up to three sends, at least 30 ms apart within 500 ms. Use `local ok, code = loci.send_move_to_position(x, y)` once per click. Pass absolute world coordinates from −32768 through 2147483647/65536. The SDK rounds down to I16F16. A true result means local acceptance. A lost destination can leave previous server motion active. A valid new choice cancels obsolete queued commands and retries. A movement ACK confirms consumption even when Lua refuses the effect.
+
+Draw `x, y` and use physical `vx, vy` for animation. Public velocities remain in units per tick. The four `server_*` mirrors come from one commit. Camera transforms and visual decay stay outside physical simulation. Configure the actual room `tick_rate`. Scoped default prediction rebuilds eligible intervals after each commit. Missing history, uncertain timing or incompatible geometry can pause prediction while controls remain usable. Unscoped peers use positional correction.
+
+* `loci.set_movement_policy(function(view, input) return true end)` authorizes live movement independently of prediction. Return a boolean. Errors and invalid results block the command. Pass nil to remove the policy.
+* `loci.set_prediction_handler(fn)` keeps the live-only `fn(entity, dx, dy, dt)` hook. For replay, migrate to `loci.set_prediction_model(model)`. Either setter with nil restores default physics. Set `loci.netcode.prediction_enabled = false` for server presentation.
+* Model v1 requires `version=1` and `simulate(state,input,dt,context)`. Return a fresh table containing exactly finite `x,y,vx,vy` in world units and units **per second**. Apply command effects only for the matching kind. Handle `continue` without starting a direction, destination or stop. Set `predict_destination=true` only when this is reproducible. Choose one `collision_mode` from `model` (default), `sdk` and `none`.
+* Optional `capture_context(view,input,dt)` returns bounded plain data or `nil,"unavailable"`. Read properties and complete geometry in the callback. Return `view.geometry` inside the context for later scoped reads via `:count()` and `:get(i)`. Optional `align(state,delta_seconds,context)` continues motion for up to 50 ms and can also decline. Simulation must always return valid kinematics. Throws and invalid kinematics isolate the model until explicit registration. Use only the callback arguments. External effects cannot be rolled back.
+
+The source checkout includes examples in `examples/slice5/` (`acceleration.lua`, `geometry.lua`, `keyboard.lua`, `click.lua`, `mixed.lua`) and directed checks in `tests/slice5/README.md`.
+
 ### Recovery and input
 
 Initial admission and explicit resume allow five attempts in 4 seconds. On transport loss after play, `on_connection_lost(reason, context)` reports whether recovery is underway in `context.retrying`. Ordinary automatic admission allows nine attempts in 8 seconds from detection. Confirmation stops retries and starts a separate 5-second synchronization wait. Pongs can keep the 4-second transport watchdog alive while synchronization still fails with `sync_timeout`.
@@ -181,11 +194,11 @@ loci.send_action_scaled(2, 0.6, 0.0)
 
 ## Network Telemetry & Localhost Validation (`tc`/`netem`)
 
-The SDK provides high-precision, **Zero-GC** network telemetry to measure RTT, RFC 3550 Jitter, Packet Loss %, and Snapshot Arrival Frequency (Hz).
+The SDK measures RTT in ms from correlated Pongs, subtracting server hold once. Check `loci.get_network_stats().rtt_available`. The 7,200-row CSV ring leaves unavailable RTT and jitter blank. Jitter tracks absolute RTT changes with weight 1/16. Estimated loss compares committed snapshots with the inclusive tick span since the first commit. Lower replication frequency also creates gaps. Inspect `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` and `diagnostic` in network stats. Keep the fixed 50 ms LAN delay or enable `loci.netcode.adaptive_interpolation = true` for 66–120 ms.
 
 * **F3**: Toggle on-screen debug HUD (`[REDE] Ping: 42ms (min: 35 | max: 85) | Jitter: 8.2ms | Loss: 1.2% | Tick: 30.1 Hz`).
 * **F4**: Export raw CSV log to `logs/network_stats_<timestamp>.csv`.
-* **Export on Exit**: Automatically flushed via `loci.quit()`.
+* **Export on Exit**: Enable `loci.netcode.auto_export_csv_on_quit` before `loci.quit()`.
 
 ### Localhost Simulation (Linux `tc`/`netem`)
 

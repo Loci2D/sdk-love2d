@@ -7,6 +7,8 @@ local contract = require(prefix .. "network.contract")
 local simulator = require(prefix .. "network.simulator")
 local movement = require(prefix .. "network.sequence")
 local repair = require(prefix .. "network.repair")
+local model = require(prefix .. "netcode.model")
+local observe = require(prefix .. "telemetry.observe")
 local protocol = {}
 
 function protocol.encode_game_packet(codec, sequence, now, intent, room, epoch, ack, request)
@@ -38,6 +40,15 @@ function protocol.handoff(owner, item, now)
     if item.stall_stop and (owner ~= ctx._active or owner.unsafe
         or owner.stall_stop ~= item.stall_stop) then return false end
     if item.join and (item.sequence ~= owner.latest or now >= owner.deadline) then return false end
+    local d = item.decision
+    if d and item.deliver_at then
+        if not model.allowed(owner,d.input) or d ~= owner.decision or not protocol.playable(owner)
+            or item.revision ~= owner.revision then return false end
+        now = ctx._now()
+        if d.input.kind=="direction" and ctx._incapacitated() then return false end
+    end
+    if d and d.input.kind=="stop" and (now > d.started+.5 or
+        (d.last_time and now < d.last_time+.030) or (d.sent or 0)>=3) then return false end
     local r, intent = item.repair, item.intent
     if r then
         if r.queued ~= item.sequence or not repair.ready(r, now) then return false end
@@ -46,7 +57,8 @@ function protocol.handoff(owner, item, now)
         if not intent then return false end
     end
     -- Stamp the latest applied ACK, including on delayed gameplay packets.
-    if item.deliver_at and (owner.delta or r) then
+    if item.ping then intent.ping.client_rtt_us = owner.rtt_us end
+    if item.deliver_at and (owner.delta or r or item.ping) then
         local ok, data = pcall(protocol.encode_game_packet, owner.codec, item.sequence,
             item.created, intent, owner.room, owner.epoch, owner.ack_tick, r and r == owner.keyframe)
         if not ok or not data then return false end
@@ -57,6 +69,9 @@ function protocol.handoff(owner, item, now)
         if r then r.due = now + .25 end
         return false
     end
+    observe(owner,"send",{sequence=item.sequence,decision=d and d.id,
+        input=d and d.input.kind or item.kind,phase=item.join and "join" or item.ping and "ping"
+        or item.stall_stop and "safety" or r and "repair" or "gameplay",sent=now,bytes=#item.data})
     if r then
         repair.sent(r, now)
         if item.ping then ctx._last_heartbeat_time = now end
@@ -73,7 +88,7 @@ function protocol.handoff(owner, item, now)
         if #sent == 256 then table.remove(sent, 1) end
         sent[#sent+1] = {sequence = item.sequence, time = now, kind = item.kind,
             decision = item.decision, udp = owner.udp}
-        if item.kind == "move" then movement.sent(owner, item.sequence) end
+        if item.kind == "move" then movement.sent(owner, sent[#sent]) end
     end
     return true
 end
@@ -81,7 +96,11 @@ end
 function protocol.deliver_encoded_packet(owner, data, now, item)
     item = item or {}
     item.data = data
-    if simulator.drop(owner.netcode) then return end
+    if simulator.drop(owner.netcode) then
+        if item.decision and not item.decision.sequence then item.decision.dropped=true end
+        observe(owner,"drop",{sequence=item.sequence,cause="simulator"})
+        return nil
+    end
     local delay = simulator.delay(owner.netcode)
     if delay == 0 then return protocol.handoff(owner, item, now) end
     item.deliver_at = now + delay
@@ -90,7 +109,9 @@ end
 
 function protocol.send_intent(ctx, owner, intent, meta)
     local stall_stop = meta and meta.stall_stop or nil
-    local gameplay = (not stall_stop) and (intent.move ~= nil or intent.action ~= nil)
+    local moving = intent.move or intent.move_to_pos
+    local gameplay = not stall_stop and (moving ~= nil or intent.action ~= nil)
+    if intent.ping then intent.ping.client_rtt_us = owner.rtt_us end
     if gameplay and not protocol.playable(owner) then return false end
     if stall_stop and (owner ~= ctx._active or owner.unsafe or owner.stall_stop ~= stall_stop) then return false end
     local sequence = ids.increment(ctx._sequence_id)
@@ -113,9 +134,10 @@ function protocol.send_intent(ctx, owner, intent, meta)
             sequence = sequence, join = intent.join ~= nil, gameplay = gameplay,
             stall_stop = stall_stop,
             ping = intent.ping ~= nil, timestamp = math.floor(now * 1000),
-            revision = gameplay and owner.revision, decision = intent.move and owner.decision,
-            kind = intent.move and "move" or intent.action and "action",
+            revision = gameplay and owner.revision, decision = gameplay and moving and owner.decision or nil,
+            kind = moving and "move" or intent.action and "action",
         })
+        if gameplay and accepted == false then return false,"dispatch_failed" end
         if r and not accepted then
             r.queued, r.due = nil, now + .25
         end
@@ -198,7 +220,14 @@ function protocol.consume_pong(a, pong, received, processed)
     for i, ping in ipairs(a.pings) do
         if ping.sequence == pong.client_sequence_id and ping.timestamp == (pong.client_timestamp or 0) then
             table.remove(a.pings, i)
-            return {sequence = ping.sequence, sent = ping.time, received = received,
+            local hold = pong.server_hold_us or 0
+            if type(hold)~="number" or hold~=math.floor(hold) then return end
+            local us = (received-ping.time)*1000000-hold
+            -- Allow only subtraction roundoff at the zero boundary.
+            if us<0 and -us<=math.max(1,received)*2^-50*1000000 then us=0 end
+            local valid = received >= ping.time and processed >= received and hold >= 0
+                and hold <= 4294967295 and us >= 0 and us <= 4294967295
+            return {rtt_us=valid and us or nil,sequence = ping.sequence, sent = ping.time, received = received,
                 processed = processed, tick = pong.server_tick or 0, hold_us = pong.server_hold_us or 0}
         end
     end

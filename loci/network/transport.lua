@@ -4,6 +4,7 @@ local modname = ... or "loci.network.transport"
 local prefix = modname:match("^(.-)network%.transport$") or "loci."
 local protocol = require(prefix .. "network.protocol")
 local simulator = require(prefix .. "network.simulator")
+local observe = require(prefix .. "telemetry.observe")
 local transport = {}
 
 function transport.create_udp(host, port)
@@ -49,6 +50,7 @@ function transport.poll(ctx, owner, now, budget)
             local data = udp:receive(65536)
             if not data then return end
             bytes = bytes - #data
+            observe(owner,"datagram",{bytes=#data})
             if not simulator.drop(ctx.netcode) then
                 local received = ctx._now()
                 local delay = simulator.delay(ctx.netcode)
@@ -71,7 +73,13 @@ function transport.flush(owner, now)
         local item = simulator.pop(owner.outbound, now)
         if not item then break end
         local processed = ctx._settle()
-        protocol.handoff(owner, item, processed)
+        if not protocol.handoff(owner, item, processed) then
+            observe(owner,"canceled",{sequence=item.sequence})
+            if item.decision and not item.decision.sequence then
+                item.decision.canceled = true
+                ctx._cancel_prediction(owner,item.decision)
+            end
+        end
     end
 end
 
@@ -103,7 +111,7 @@ function transport.keepalive(ctx, now, is_incapacitated)
         ctx._was_incapacitated_with_move = false
         if (ctx._stop_redundancy_remaining or 0) > 0 then
             local stop_age = now - (ctx._last_stop_send_time or 0)
-            if stop_age < 0 or stop_age > 0.5 then
+            if stop_age < 0 or stop_age > 0.5 or (ctx._active.decision and now > ctx._active.decision.started+.5) then
                 ctx._stop_redundancy_remaining = 0
             elseif stop_age >= 0.030 then
                 ctx._stop_redundancy_remaining = ctx._stop_redundancy_remaining - 1

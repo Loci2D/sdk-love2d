@@ -40,19 +40,33 @@ function geometry.reset(a, previous, now)
     end
 end
 
-local function release(g, anchor)
-    local old = anchor.resource
-    if not old then return end
-    old.refs, g.bytes = old.refs - 1, g.bytes - 16
-    if old.refs == 0 then g.bytes = g.bytes - #old.payload end
-    anchor.resource = nil
+function geometry.claim(g, entry, resource, bytes)
+    local extra = 0
+    if resource and resource.refs == 0 then
+        extra = type(resource.payload) == "string" and #resource.payload or math.huge
+    end
+    if g.bytes + bytes + extra > 262144 then return false end
+    g.bytes = g.bytes + bytes + extra
+    if resource then resource.refs = resource.refs + 1 end
+    entry.resource, entry.bytes = resource, bytes
+    return true
+end
+
+function geometry.release(g, entry)
+    local old = entry.resource
+    g.bytes = g.bytes - (entry.bytes or 0)
+    if old then
+        old.refs = old.refs - 1
+        if old.refs == 0 then g.bytes = g.bytes - #old.payload end
+    end
+    entry.resource, entry.bytes = nil, nil
 end
 
 -- A pending resume may still reference the retired owner. Release claims
 -- and partial bytes now, preserving only same-epoch evidence and live data.
 function geometry.discard(a)
     local g = a.geometry
-    for _, anchor in ipairs(g.history) do release(g, anchor) end
+    for _, anchor in ipairs(g.history) do geometry.release(g, anchor) end
     g.history, g.anchor, g.applicable = {}, nil, nil
     local p = g.pending
     if p then
@@ -89,21 +103,17 @@ local function remember(g, anchor, resource)
     -- and the encoded bytes once per resource. Saturation affects history
     -- only. Keep the anchor metadata even when the payload cannot be held.
     anchor.identity = resource.identity
-    local cost = type(resource.payload) == "string" and #resource.payload or math.huge
-    if g.bytes + 16 + (resource.refs == 0 and cost or 0) > 256*1024 then return end
-    if resource.refs == 0 then g.bytes = g.bytes + cost end
-    resource.refs, g.bytes = resource.refs + 1, g.bytes + 16
-    anchor.resource = resource
+    geometry.claim(g, anchor, resource, 16)
 end
 
 function geometry.anchor(a, state, now)
     local g, version = a.geometry, state.obstacles_version or 0
     if #g.history >= a.ctx._max_snapshot_history then
-        release(g, table.remove(g.history, 1))
+        geometry.release(g, table.remove(g.history, 1))
     end
     local anchor = {tick=state.tick, version=version, continuity=g.continuity}
     g.history[#g.history+1], g.anchor = anchor, anchor
-    if not a.versioned then
+    if not a.versioned or (version == 0 and not g.live and not g.pending) then
         complete(a, version, state.obstacles or {})
     elseif newer(version, (g.pending or g.live or {}).version or 0) then
         begin(g, version, now, 0)
