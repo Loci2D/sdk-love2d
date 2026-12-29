@@ -47,8 +47,15 @@ function transport.poll(ctx, owner, now, budget)
             -- Reserve a whole datagram. Truncating it could turn an invalid
             -- envelope into an apparently valid protobuf prefix.
             if bytes < 65536 then return end
-            local data = udp:receive(65536)
-            if not data then return end
+            local data, err = udp:receive(65536)
+            if not data then
+                if ctx._observe and err and err ~= "timeout" and ctx._candidate
+                    and ctx._candidate.udp == udp then
+                    observe(ctx._candidate,"admission_io_error",{phase="receive",
+                        cause=err=="refused" and "refused" or "socket"})
+                end
+                return
+            end
             bytes = bytes - #data
             observe(owner,"datagram",{bytes=#data})
             if not simulator.drop(ctx.netcode) then
