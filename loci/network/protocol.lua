@@ -66,6 +66,9 @@ function protocol.handoff(owner, item, now)
     end
     if r and #item.data > 1200 then return false end
     if not owner.udp:send(item.data) then
+        if item.join and ctx._observe then
+            observe(owner,"admission_io_error",{phase="send",sequence=item.sequence})
+        end
         if r then r.due = now + .25 end
         return false
     end
@@ -154,32 +157,32 @@ end
 -- A connected UDP socket filters the remote peer. The caller also supplies
 -- the owners that were eligible when this datagram entered the local queue.
 function protocol.decode_server_packet(codec, data)
-    if type(data) == "string" and not contract.framed("ServerPacket", data) then return end
+    if type(data) == "string" and not contract.framed("ServerPacket", data) then return nil,"framing" end
     local ok, packet = pcall(codec.decode, "loci2d.ServerPacket", data)
-    if not ok or not packet then return end
+    if not ok or not packet then return nil,"decode" end
     local payloads = 0
     for _, key in ipairs({"world_state","world_state_fragment","obstacle_sync","pong","response"}) do
         if packet[key] then payloads = payloads + 1 end
     end
-    if payloads ~= 1 then return end
-    if (packet.world_state_fragment or packet.obstacle_sync) and #data > 1200 then return end
+    if payloads ~= 1 then return nil,"payload" end
+    if (packet.world_state_fragment or packet.obstacle_sync) and #data > 1200 then return nil,"oversize" end
     local world = packet.world_state or packet.world_state_fragment
     if world then
-        if (packet.sequence_id or 0) ~= (world.tick or 0) then return end
+        if (packet.sequence_id or 0) ~= (world.tick or 0) then return nil,"tick" end
         world.tick = world.tick or 0
         return packet
     end
-    if (packet.ack_movement_sequence_id or 0) ~= 0 then return end
+    if (packet.ack_movement_sequence_id or 0) ~= 0 then return nil,"ack" end
     if packet.obstacle_sync then return packet end
     if packet.pong then
         if packet.sequence_id and packet.sequence_id == packet.pong.client_sequence_id then return packet end
-        return
+        return nil,"pong_sequence"
     end
     local response = packet.response
-    if not response then return end
+    if not response then return nil,"payload" end
     if (packet.sequence_id or 0) ~= (response.sequence_id or 0)
         or (packet.room_id or 0) ~= (response.room_id or 0)
-        or (packet.session_epoch or 0) ~= (response.session_epoch or 0) then return end
+        or (packet.session_epoch or 0) ~= (response.session_epoch or 0) then return nil,"envelope" end
     return packet
 end
 
@@ -188,18 +191,19 @@ function protocol.in_scope(owner, packet)
 end
 
 function protocol.classify(candidate, response)
-    if not candidate.pending or candidate.pending ~= response.sequence_id then return end
+    if not candidate.pending or candidate.pending ~= response.sequence_id then return nil,nil,"sequence" end
     local room, epoch = response.room_id or 0, response.session_epoch or 0
     local id, token = response.entity_id or 0, response.session_token or ""
     local status = response.status or ""
-    if (room == 0) ~= (epoch == 0) then return end
+    if (room == 0) ~= (epoch == 0) then return nil,nil,"scope" end
     if status:sub(1,9) == "rejected:" then
         if room == 0 and id == 0 and token == "" then return nil, "join_rejected" end
-        return
+        return nil,nil,"invalid_rejection"
     end
-    if (status ~= "joined" and status ~= "resumed") or token == "" then return end
-    if candidate.room ~= 0 and room ~= candidate.room then return end
-    if room == 0 and (id ~= 0 or candidate.invite ~= "") then return end
+    if status ~= "joined" and status ~= "resumed" then return nil,nil,"status" end
+    if token == "" then return nil,nil,"missing_token" end
+    if candidate.room ~= 0 and room ~= candidate.room then return nil,nil,"room" end
+    if room == 0 and (id ~= 0 or candidate.invite ~= "") then return nil,nil,"unscoped" end
     if id == 0 and candidate.policy == "strict" then return nil, "incompatible_server" end
     if id ~= 0 then return "SCOPED_ID" end
     return room == 0 and "LEGACY_UNSCOPED" or "SCOPED_NAME"
