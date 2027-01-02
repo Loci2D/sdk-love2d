@@ -194,11 +194,11 @@ loci.send_action_scaled(2, 0.6, 0.0)
 
 ## Telemetria de Rede e Validação Localhost (`tc`/`netem`)
 
-O SDK mede o RTT em ms por Pong correlacionado e desconta uma vez o tempo de processamento do servidor. Confira `loci.get_network_stats().rtt_available`. O CSV mantém 7.200 registros e deixa RTT e jitter em branco quando indisponíveis. O jitter usa a variação absoluta do RTT com peso 1/16. A perda estimada compara snapshots aplicados com ticks esperados desde o primeiro, incluindo as duas pontas. Publicações menos frequentes também produzem lacunas. Consulte `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` e `diagnostic` nas estatísticas. Mantenha 50 ms fixos em LAN ou ative `loci.netcode.adaptive_interpolation = true` para 66 a 120 ms.
+O SDK mede o RTT em ms por Pong correlacionado e desconta uma vez o tempo de processamento do servidor. Confira `loci.get_network_stats().rtt_available`. O buffer circular FIFO do CSV comporta 18.000 registros por padrão (10 min a 30 Hz, alocado sob demanda e configurável via `NetworkStats.new({ max_csv_rows = ... })` ou `loci.network_stats:set_max_csv_rows(n)`) e deixa RTT e jitter em branco quando indisponíveis. Ao atingir o limite, as linhas mais antigas são descartadas e contabilizadas em `csv_dropped`. O jitter usa a variação absoluta do RTT com peso 1/16. A perda estimada compara snapshots aplicados com ticks esperados desde o primeiro, incluindo as duas pontas. Publicações menos frequentes também produzem lacunas. Consulte `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` e `diagnostic` nas estatísticas. Mantenha 50 ms fixos em LAN ou ative `loci.netcode.adaptive_interpolation = true` para 66 a 120 ms.
 
 * **F3**: Alterna a exibição do HUD em tela (`[REDE] Ping: 42ms (min: 35 | max: 85) | Jitter: 8.2ms | Loss: 1.2% | Tick: 30.1 Hz`).
-* **F4**: Exporta log bruto para `logs/network_stats_<timestamp>.csv`.
-* **Exportação ao Fechar**: Ative `loci.netcode.auto_export_csv_on_quit` antes de `loci.quit()`.
+* **F4**: Exporta log bruto para `logs/network_stats_<timestamp>.csv` (preserva o buffer para o restante da partida).
+* **Exportação ao Fechar**: Ative `loci.netcode.auto_export_csv_on_quit` antes de `loci.quit()`. Evita gravações duplicadas quando não há novas amostras desde a última exportação bem-sucedida.
 
 ### Simulação em Localhost (Linux `tc`/`netem`)
 

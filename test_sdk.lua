@@ -2837,4 +2837,214 @@ do
     loci._mock_time = orig_mock_time
 end
 
+-- ============================================================================
+-- 11. Full-Match CSV Telemetry Preservation & Quit Deduplication (Card #174)
+-- ============================================================================
+do
+    local stats_mod = require("loci.telemetry.stats")
+    local orig_stats = loci.network_stats
+    local orig_auto = loci.netcode.auto_export_csv_on_quit
+    local orig_export = loci.export_network_stats_csv
+    local orig_io_open = io.open
+    local orig_love = love
+
+    -- 11.1 Default 18,000 rows, lazy allocation, exact ordering & FIFO wrap
+    local s = stats_mod.new({ clock = function() return 1.0 end })
+    assert(s.max_csv_rows == 18000, "default max_csv_rows must be 18000")
+    assert(#s.csv_rows == 0, "csv_rows must allocate lazily")
+    assert(not s:has_unexported_csv(), "fresh buffer must not report unexported data")
+
+    for i = 1, 18000 do
+        s:record_telemetry_row(i * 33, i, 60.0)
+    end
+    assert(s.csv_count == 18000 and s.csv_dropped == 0 and #s.csv_rows == 18000)
+    assert(s:has_unexported_csv())
+
+    local full_path = os.tmpname() .. ".csv"
+    local p, count = s:export_csv(full_path)
+    assert(p == full_path and count == 18000 and not s:has_unexported_csv())
+    local fh = assert(io.open(full_path, "r"))
+    local header = fh:read("*l")
+    assert(header == "client_time_ms,server_tick,rtt_ms,jitter_ms,delta_snapshot_ms,loss_pct,fps")
+    local rows_seen = 0
+    for line in fh:lines() do
+        rows_seen = rows_seen + 1
+        local t_ms, tick = line:match("^(%d+),(%d+),")
+        assert(tonumber(tick) == rows_seen and tonumber(t_ms) == rows_seen * 33,
+            "row " .. rows_seen .. " out of order: " .. tostring(line))
+    end
+    fh:close()
+    assert(rows_seen == 18000)
+    os.remove(full_path)
+
+    -- Push 500 more -> FIFO wraps, oldest 500 dropped, #csv_rows stays capped
+    for i = 18001, 18500 do
+        s:record_telemetry_row(i * 33, i, 60.0)
+    end
+    assert(s.csv_count == 18000 and s.csv_dropped == 500 and #s.csv_rows == 18000)
+    assert(s:has_unexported_csv())
+    local wrap_path = os.tmpname() .. ".csv"
+    p, count = s:export_csv(wrap_path)
+    assert(p == wrap_path and count == 18000)
+    fh = assert(io.open(wrap_path, "r"))
+    fh:read("*l")
+    local first_line = fh:read("*l")
+    assert(first_line:match("^16533,501,"), "first retained row after wrap must be 501, got " .. tostring(first_line))
+    local last_line
+    for line in fh:lines() do last_line = line end
+    fh:close()
+    assert(last_line:match("^610500,18500,"), "last retained row after wrap must be 18500, got " .. tostring(last_line))
+    os.remove(wrap_path)
+
+    -- 11.2 set_max_csv_rows validation, shrink & expand
+    local r = stats_mod.new({ max_csv_rows = 10, clock = function() return 1.0 end })
+    for _, bad in ipairs({ 0, -5, 1.5, math.huge, "10" }) do
+        local ok_set, err = r:set_max_csv_rows(bad)
+        assert(not ok_set and err == "invalid_max_csv_rows")
+    end
+    for i = 1, 8 do r:record_telemetry_row(i, i, 60.0) end
+    assert(r:set_max_csv_rows(5))
+    assert(r.max_csv_rows == 5 and r.csv_count == 5 and r.csv_dropped == 3)
+    local shrink_path = os.tmpname() .. ".csv"
+    p, count = r:export_csv(shrink_path)
+    assert(p == shrink_path and count == 5)
+    fh = assert(io.open(shrink_path, "r"))
+    fh:read("*l")
+    assert(fh:read("*l"):match("^4,4,"), "shrink must keep newest rows in order (starting at 4)")
+    fh:close()
+    os.remove(shrink_path)
+    assert(r:set_max_csv_rows(20))
+    assert(r.max_csv_rows == 20 and r.csv_count == 5)
+    r:record_telemetry_row(9, 9, 60.0)
+    local exp_path = os.tmpname() .. ".csv"
+    p, count = r:export_csv(exp_path)
+    assert(p == exp_path and count == 6)
+    fh = assert(io.open(exp_path, "r"))
+    fh:read("*l")
+    assert(fh:read("*l"):match("^4,4,"))
+    fh:close()
+    os.remove(exp_path)
+
+    -- 11.3 Deduplication: manual export + quit, empty quit, F4 mid-match + quit, write failure retry
+    local exports = {}
+    local t_stats = stats_mod.new({ max_csv_rows = 100, clock = function() return 1.0 end })
+    loci.network_stats = t_stats
+    loci.netcode.auto_export_csv_on_quit = true
+    loci.export_network_stats_csv = function(filepath)
+        local target = filepath or (os.tmpname() .. ".csv")
+        local out, n = t_stats:export_csv(target)
+        if out then
+            exports[#exports + 1] = { path = out, count = n }
+            return out
+        end
+        return nil
+    end
+
+    -- Empty buffer: quit must not export
+    loci.quit()
+    assert(#exports == 0, "quit on empty buffer must not export")
+
+    -- Manual export followed by quit with no new rows: must not duplicate
+    t_stats:record_telemetry_row(100, 1, 60)
+    t_stats:record_telemetry_row(200, 2, 60)
+    local manual_path = loci.export_network_stats_csv()
+    assert(manual_path and #exports == 1 and exports[1].count == 2)
+    loci.quit()
+    assert(#exports == 1, "quit after manual export without new rows must not write duplicate CSV")
+
+    -- Mid-match F4 + more rows + quit exports full buffer (0..end)
+    t_stats:record_telemetry_row(300, 3, 60)
+    t_stats:record_telemetry_row(400, 4, 60)
+    assert(t_stats:has_unexported_csv())
+    loci.quit()
+    assert(#exports == 2 and exports[2].count == 4, "quit after new rows must export full buffer")
+
+    -- Write failures keep csv_dirty = true so later retry succeeds
+    t_stats:record_telemetry_row(500, 5, 60)
+    for _, method in ipairs({ "write", "flush", "close" }) do
+        io.open = function()
+            local ok = function() return true end
+            local f = { write = ok, flush = ok, close = ok }
+            f[method] = function() return nil, "disk_full" end
+            return f
+        end
+        assert(loci.export_network_stats_csv() == nil)
+        assert(t_stats:has_unexported_csv(), "failed " .. method .. " must keep csv_dirty = true")
+    end
+    io.open = function() return nil end
+    love = { filesystem = { write = function() return false end } }
+    assert(loci.export_network_stats_csv() == nil and t_stats:has_unexported_csv())
+    io.open = orig_io_open
+    love = orig_love
+    loci.quit()
+    assert(#exports == 3 and exports[3].count == 5 and not t_stats:has_unexported_csv())
+    for _, e in ipairs(exports) do os.remove(e.path) end
+
+    -- 11.4 Session lifecycle: resume/reconnect preserves CSV, fresh initial clears CSV
+    local transport_mod = require("loci.network.transport")
+    local schema_mod = require("loci.network.schema")
+    local orig_create_udp = transport_mod.create_udp
+    local orig_mock_time = loci._mock_time
+    local orig_caps = loci._capabilities
+    local ok_codec, codec = schema_mod.prepare("lib")
+    assert(ok_codec)
+    local wire = {}
+    transport_mod.create_udp = function()
+        return {
+            receive = function() end,
+            close = function() end,
+            send = function(_, data)
+                wire[#wire + 1] = codec.decode("loci2d.GamePacket", data)
+                return #data
+            end,
+        }
+    end
+    local function deliver_pkt(pkt, room, epoch)
+        pkt.room_id, pkt.session_epoch = room, epoch
+        loci._dispatch_raw_packet(codec.encode("loci2d.ServerPacket", pkt))
+    end
+    loci.disconnect()
+    t_stats:clear_csv()
+    loci._mock_time = 200.0
+    loci._capabilities = 0
+    assert(loci.connect_with({ host = "peer", port = 1, player_name = "CsvTest", tick_rate = 30 }))
+    local j1 = wire[#wire].sequence_id
+    deliver_pkt({
+        sequence_id = j1,
+        response = { sequence_id = j1, status = "joined", room_id = 4, session_epoch = 10, entity_id = 1, session_token = "tok1" }
+    }, 4, 10)
+    t_stats:record_telemetry_row(1000, 1, 60)
+    t_stats:record_telemetry_row(1033, 2, 60)
+    assert(t_stats.csv_count == 2)
+
+    -- Explicit resume with continuity preserves accumulated rows
+    assert(loci.resume_with({ host = "peer", port = 1, player_name = "CsvTest", session_token = "tok1", tick_rate = 30 }))
+    local j2 = wire[#wire].sequence_id
+    deliver_pkt({
+        sequence_id = j2,
+        response = { sequence_id = j2, status = "resumed", room_id = 4, session_epoch = 11, entity_id = 1, session_token = "tok1" }
+    }, 4, 11)
+    assert(t_stats.csv_count == 2, "resumed session must preserve CSV rows")
+
+    -- Fresh initial connection (after disconnect) clears previous match CSV
+    loci.disconnect()
+    assert(loci.connect_with({ host = "peer", port = 1, player_name = "CsvTest", session_token = "", tick_rate = 30 }))
+    local j3 = wire[#wire].sequence_id
+    deliver_pkt({
+        sequence_id = j3,
+        response = { sequence_id = j3, status = "joined", room_id = 4, session_epoch = 12, entity_id = 2, session_token = "tok2" }
+    }, 4, 12)
+    assert(t_stats.csv_count == 0 and not t_stats.csv_dirty, "fresh initial join must clear previous CSV")
+
+    loci.disconnect()
+    transport_mod.create_udp = orig_create_udp
+    loci._mock_time = orig_mock_time
+    loci._capabilities = orig_caps
+    loci.network_stats = orig_stats
+    loci.netcode.auto_export_csv_on_quit = orig_auto
+    loci.export_network_stats_csv = orig_export
+    io.open = orig_io_open
+    love = orig_love
+end
+
 print("All loci_client.lua SDK unit tests passed successfully!")

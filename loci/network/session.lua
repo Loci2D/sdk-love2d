@@ -291,7 +291,10 @@ local function promote(ctx, b, response, profile, now)
     snapshots.reset(a, same and known)
     geometry.reset(a, same and known, now)
     motion.reset(a,same and known)
-    if ctx.network_stats then ctx.network_stats:begin_session(now-b.started) end
+    if ctx.network_stats then
+        local reset_csv = b.operation == "initial" and not continuity
+        ctx.network_stats:begin_session(now - b.started, reset_csv)
+    end
     observe(a,"promotion",{profile=profile,mask=a.mask,deadline=a.sync_deadline,
         restored=a.notify or false,previous=known and known.epoch})
     if a.geometry.live then

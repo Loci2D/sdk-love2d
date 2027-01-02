@@ -42,3 +42,7 @@ Como o SDK é agnóstico de jogo e distribuído para múltiplos runtimes Lua e c
 - [Especificação de validação WAN — Integridade de evidências](../../specs/wan-validation-spec.md#r-05-evidence-integrity)
 - [Especificação de validação WAN — Protocolo de medição](../../specs/wan-validation-spec.md#r-06-measurement-protocol)
 - [Plano de entrega da Fase 7, Bloco 2](../../specs/phase7-block2-sdk-wan-plan.md)
+
+## Emenda — Capacidade e Deduplicação do Buffer de Produção (`#45` / Card `#174`)
+- O buffer circular de produção foi elevado de `7.200` para **`18.000` linhas** por padrão (10 min a 30 Hz / 5 min a 60 Hz), com alocação sob demanda e reuso no wrap-around FIFO, permanecendo configurável via `max_csv_rows` / `set_max_csv_rows(n)`.
+- O exportador rastreia `csv_dirty` (limpo somente após gravação concluída com sucesso em `io.open`/`write`/`flush`/`close` ou `love.filesystem.write`). `loci.quit()` com `auto_export_csv_on_quit = true` exporta apenas quando há amostras não exportadas (`has_unexported_csv()`), evitando CSVs duplicados ao voltar ao menu e fechar o cliente; exportações manuais (`F4` / `export_network_stats_csv`) preservam o buffer até nova partida limpa (`initial`), mantendo o histórico intacto em reconexões.

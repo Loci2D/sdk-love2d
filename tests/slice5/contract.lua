@@ -310,19 +310,29 @@ print("PASS PR-02 RF-01 model switch, destination opt-in, alignment refusal and 
 
 local stats=require("loci.telemetry.stats").new({clock=function() return 12 end})
 stats:record_snapshot(1)
-assert(stats.last_snapshot_time==12)
-for i=1,18000 do
+assert(stats.last_snapshot_time==12 and stats.max_csv_rows==18000 and #stats.csv_rows==0)
+for i=1,20000 do
     stats:record_telemetry_row(i,i,60)
-    if i==7199 or i==7200 or i==7201 or i==9000 or i==18000 then
+    if i==17999 or i==18000 or i==18001 or i==20000 then
         local path,count=stats:export_csv("ring.csv")
-        assert(path and count==math.min(i,7200))
+        assert(path and count==math.min(i,18000) and stats.csv_dropped==math.max(0,i-18000) and not stats.csv_dirty)
         local file=assert(io.open(path))
         file:read("*l")
         assert(file:read("*l"):match("^"..(i-count+1)..","..(i-count+1)..",,,"))
         file:close()
     end
 end
-assert(not stats:export_csv("/dev/full"))
+local custom=require("loci.telemetry.stats").new({max_csv_rows=7200,clock=function() return 12 end})
+for i=1,7500 do custom:record_telemetry_row(i,i,60) end
+local cpath,ccount=custom:export_csv("ring_custom.csv")
+assert(cpath and ccount==7200 and custom.csv_dropped==300)
+local cfile=assert(io.open(cpath))
+cfile:read("*l")
+assert(cfile:read("*l"):match("^301,301,,,"))
+cfile:close()
+stats:record_telemetry_row(20001,20001,60)
+assert(stats:has_unexported_csv())
+assert(not stats:export_csv("/dev/full") and stats:has_unexported_csv())
 local open=io.open
 for _,method in ipairs({"write","flush","close"}) do
     io.open=function()
@@ -331,13 +341,13 @@ for _,method in ipairs({"write","flush","close"}) do
         file[method]=function() return nil,"PRIVATE" end
         return file
     end
-    assert(not stats:export_csv("failed"))
+    assert(not stats:export_csv("failed") and stats:has_unexported_csv())
 end
 io.open=function() return nil end
 love={filesystem={write=function() return false end}}
-assert(not stats:export_csv("failed"))
+assert(not stats:export_csv("failed") and stats:has_unexported_csv())
 love.filesystem.write=function(_,data) return #data>1 end
-assert(stats:export_csv("success"))
+assert(stats:export_csv("success") and not stats:has_unexported_csv())
 io.open,love=open,nil
 print("PASS R-05 production ring, missing RTT, injected clock, write, flush, close and Love fallback")
 

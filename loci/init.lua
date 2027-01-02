@@ -908,7 +908,8 @@ function loci.keypressed(key)
 end
 
 function loci.quit()
-    if loci.netcode and loci.netcode.auto_export_csv_on_quit then
+    if loci.netcode and loci.netcode.auto_export_csv_on_quit
+        and loci.network_stats and loci.network_stats:has_unexported_csv() then
         loci.export_network_stats_csv()
     end
 end
