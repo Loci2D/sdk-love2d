@@ -63,6 +63,13 @@ local NetworkStats = {}
 NetworkStats.__index = NetworkStats
 NetworkStats.CircularBuffer = CircularBuffer
 
+local DEFAULT_MAX_CSV_ROWS = 18000 -- 10 minutes at 30 Hz / 5 minutes at 60 Hz
+NetworkStats.DEFAULT_MAX_CSV_ROWS = DEFAULT_MAX_CSV_ROWS
+
+local function valid_row_limit(n)
+    return type(n) == "number" and n >= 1 and n < math.huge and n == math.floor(n)
+end
+
 function NetworkStats.new(opts)
     opts = opts or {}
     local self = setmetatable({}, NetworkStats)
@@ -95,27 +102,49 @@ function NetworkStats.new(opts)
     self.out_of_order_count = 0
     self.loss_pct = 0.0
 
-    -- Static pre-allocated pool for CSV telemetry rows (Zero GC during match)
-    self.max_csv_rows = opts.max_csv_rows or 7200 -- Default ~2-4 minutes of snapshots at 30-60Hz
+    -- Bounded circular pool for CSV telemetry rows (allocated lazily up to max_csv_rows)
+    self.max_csv_rows = valid_row_limit(opts.max_csv_rows) and opts.max_csv_rows or DEFAULT_MAX_CSV_ROWS
     self.csv_rows = {}
-    for i = 1, self.max_csv_rows do
-        self.csv_rows[i] = {
-            client_time_ms = 0,
-            server_tick = 0,
-            rtt_ms = 0,
-            jitter_ms = 0,
-            delta_snapshot_ms = 0,
-            loss_pct = 0,
-            fps = 0
-        }
-    end
     self.csv_index = 1
     self.csv_count = 0
+    self.csv_dirty = false
+    self.csv_dropped = 0
 
     return self
 end
 
-function NetworkStats:begin_session(elapsed)
+function NetworkStats:clear_csv()
+    self.csv_index = 1
+    self.csv_count = 0
+    self.csv_dirty = false
+    self.csv_dropped = 0
+end
+
+function NetworkStats:has_unexported_csv()
+    return self.csv_dirty == true and self.csv_count > 0
+end
+
+function NetworkStats:set_max_csv_rows(limit)
+    if not valid_row_limit(limit) then return false, "invalid_max_csv_rows" end
+    if limit == self.max_csv_rows then return true end
+    local kept = math.min(self.csv_count, limit)
+    local rows = {}
+    if kept > 0 then
+        local start = self.csv_count == self.max_csv_rows and self.csv_index or 1
+        local skip = self.csv_count - kept
+        for i = 0, kept - 1 do
+            rows[i + 1] = self.csv_rows[(start - 1 + skip + i) % self.max_csv_rows + 1]
+        end
+        self.csv_dropped = self.csv_dropped + skip
+    end
+    self.csv_rows = rows
+    self.max_csv_rows = limit
+    self.csv_count = kept
+    self.csv_index = (kept % limit) + 1
+    return true
+end
+
+function NetworkStats:begin_session(elapsed, reset_csv)
     self.admission_ms = elapsed*1000
     self.rtt_buffer:clear()
     self.delta_snapshot_buffer:clear()
@@ -124,6 +153,7 @@ function NetworkStats:begin_session(elapsed)
     self.total_packets_received,self.total_packets_expected,self.out_of_order_count = 0,0,0
     self.loss_pct,self.tick_hz,self.delta_snapshot_ms = 0,0,0
     self.keyframe_recovery_ms,self.geometry_recovery_ms,self.correction_error,self.diagnostic=nil,nil,nil,nil
+    if reset_csv then self:clear_csv() end
 end
 
 function NetworkStats:record_rtt(rtt_ms)
@@ -200,20 +230,25 @@ end
 
 function NetworkStats:record_telemetry_row(client_time_ms, server_tick, fps)
     local row = self.csv_rows[self.csv_index]
-    if row then
-        row.client_time_ms = client_time_ms or 0
-        row.server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or (self.last_server_tick or 0)
-        row.rtt_ms = self.last_rtt
-        row.jitter_ms = self.last_rtt and self.jitter
-        row.delta_snapshot_ms = self.delta_snapshot_ms
-        row.loss_pct = self.loss_pct
-        row.fps = fps or 60.0
-
-        self.csv_index = (self.csv_index % self.max_csv_rows) + 1
-        if self.csv_count < self.max_csv_rows then
-            self.csv_count = self.csv_count + 1
-        end
+    if not row then
+        row = {}
+        self.csv_rows[self.csv_index] = row
     end
+    row.client_time_ms = client_time_ms or 0
+    row.server_tick = server_tick ~= nil and assert(ids.normalize(server_tick)) or (self.last_server_tick or 0)
+    row.rtt_ms = self.last_rtt
+    row.jitter_ms = self.last_rtt and self.jitter
+    row.delta_snapshot_ms = self.delta_snapshot_ms
+    row.loss_pct = self.loss_pct
+    row.fps = fps or 60.0
+
+    if self.csv_count == self.max_csv_rows then
+        self.csv_dropped = self.csv_dropped + 1
+    else
+        self.csv_count = self.csv_count + 1
+    end
+    self.csv_index = (self.csv_index % self.max_csv_rows) + 1
+    self.csv_dirty = true
 end
 
 function NetworkStats:get_summary_string()
@@ -248,7 +283,11 @@ function NetworkStats:get_stats()
         total_packets_received = self.total_packets_received,
         total_packets_expected = self.total_packets_expected,
         out_of_order_count = self.out_of_order_count,
-        last_server_tick = self.last_server_tick or 0
+        last_server_tick = self.last_server_tick or 0,
+        csv_count = self.csv_count,
+        max_csv_rows = self.max_csv_rows,
+        csv_dropped = self.csv_dropped,
+        csv_dirty = self.csv_dirty,
     }
 end
 

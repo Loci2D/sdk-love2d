@@ -44,14 +44,20 @@ function exporter_module.export_csv(stats, filepath)
             assert(file:flush())
         end)
         local closed,result = pcall(function() return file:close() end)
-        if written and closed and result then return filepath,stats.csv_count end
+        if written and closed and result then
+            stats.csv_dirty = false
+            return filepath, stats.csv_count
+        end
     elseif love and love.filesystem and love.filesystem.write then
         local saved,result = pcall(function()
             local lines = {}
             rows(function(line) lines[#lines+1]=line end)
             return love.filesystem.write(filepath,table.concat(lines))
         end)
-        if saved and result then return filepath,stats.csv_count end
+        if saved and result then
+            stats.csv_dirty = false
+            return filepath, stats.csv_count
+        end
     end
     return nil,"telemetry_write_failed"
 end

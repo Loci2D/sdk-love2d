@@ -194,11 +194,11 @@ loci.send_action_scaled(2, 0.6, 0.0)
 
 ## Network Telemetry & Localhost Validation (`tc`/`netem`)
 
-The SDK measures RTT in ms from correlated Pongs, subtracting server hold once. Check `loci.get_network_stats().rtt_available`. The 7,200-row CSV ring leaves unavailable RTT and jitter blank. Jitter tracks absolute RTT changes with weight 1/16. Estimated loss compares committed snapshots with the inclusive tick span since the first commit. Lower replication frequency also creates gaps. Inspect `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` and `diagnostic` in network stats. Keep the fixed 50 ms LAN delay or enable `loci.netcode.adaptive_interpolation = true` for 66–120 ms.
+The SDK measures RTT in ms from correlated Pongs, subtracting server hold once. Check `loci.get_network_stats().rtt_available`. The bounded FIFO CSV ring defaults to 18,000 rows (10 min at 30 Hz, lazily allocated, configurable via `NetworkStats.new({ max_csv_rows = ... })` or `loci.network_stats:set_max_csv_rows(n)`) and leaves unavailable RTT and jitter blank. When the limit is reached, oldest rows are dropped and counted in `csv_dropped`. Jitter tracks absolute RTT changes with weight 1/16. Estimated loss compares committed snapshots with the inclusive tick span since the first commit. Lower replication frequency also creates gaps. Inspect `correction_error`, `keyframe_recovery_ms`, `geometry_recovery_ms` and `diagnostic` in network stats. Keep the fixed 50 ms LAN delay or enable `loci.netcode.adaptive_interpolation = true` for 66–120 ms.
 
 * **F3**: Toggle on-screen debug HUD (`[REDE] Ping: 42ms (min: 35 | max: 85) | Jitter: 8.2ms | Loss: 1.2% | Tick: 30.1 Hz`).
-* **F4**: Export raw CSV log to `logs/network_stats_<timestamp>.csv`.
-* **Export on Exit**: Enable `loci.netcode.auto_export_csv_on_quit` before `loci.quit()`.
+* **F4**: Export raw CSV log to `logs/network_stats_<timestamp>.csv` (keeps the buffer intact for the rest of the match).
+* **Export on Exit**: Enable `loci.netcode.auto_export_csv_on_quit` before `loci.quit()`. Skips duplicate writes if no new rows were recorded since the last successful export.
 
 ### Localhost Simulation (Linux `tc`/`netem`)
 

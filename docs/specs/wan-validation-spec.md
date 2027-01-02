@@ -80,7 +80,7 @@ Options B and B.1 extend D5.7. Keep the [production ring](../../loci/telemetry/s
 
 | Parameter | Initial value |
 |---|---:|
-| Circular production history | 7,200 records |
+| Circular production history | 18,000 records (default; configurable via `max_csv_rows` / `set_max_csv_rows`) |
 | Maximum records per QA batch | 256 |
 | Maximum serialized bytes per batch | 256 KiB |
 | Maximum flush interval | 1 s simulated |
@@ -90,7 +90,7 @@ Options B and B.1 extend D5.7. Keep the [production ring](../../loci/telemetry/s
 
 | Requirement | Implementation boundary and evidence |
 |---|---|
-| R-05.1 · Production export | Preserve the 7,200-row default ring, HUD, F4, configurable export and public API. Check actual output results including delayed failures at flush or close. Cover native I/O and the LÖVE fallback. Surface errors through the existing failure path without success messages. |
+| R-05.1 · Production export | Preserve the 18,000-row default ring (amended from 7,200 under Issue #45 / Card #174; lazily allocated, FIFO wrap, configurable), HUD, F4, quit deduplication (`csv_dirty`), and public API. Check actual output results including delayed failures at flush or close. Cover native I/O and the LÖVE fallback. Keep `csv_dirty = true` on write failure and surface errors through the existing failure path without success messages. |
 | R-05.2 · Optional QA collection | Attach an internal, injectable collector at actual SDK observation points. Keep production independent of QA files and preserve identical simulation outcomes with capture disabled or enabled on the same controlled trace. |
 | R-05.3 · Batches | Bound each batch at 256 records and 256 KiB of serialized data. Flush at the first limit, at most 1 s of simulated time with pending data, and at finalization. Flush before a row would overflow. Treat a record that cannot fit safely as an explicit collection failure. Keep one continuous file per series. |
 | R-05.4 · Sampling | Assign contiguous collection ordinals per series, independent of server ticks, before buffering. Distinguish datagrams, snapshot commits, correlated Pong measurements, reconciliation and recovery. Count real duplicates and reordering in transport data without inventing additional commits or RTT samples. |
@@ -112,8 +112,8 @@ Options B and B.1 extend D5.7. Keep the [production ring](../../loci/telemetry/s
 
 | Case | Required observation | Coverage |
 |---|---|---|
-| 7,199, 7,200 and 7,201 source records | Production retains the most recent 7,200 at most, in order. QA preserves every record, including the first. | R-05.1, R-05.4 |
-| 9,000 and 18,000 records across ring wraps | Verify full QA series and high errors deliberately placed at the start. Production first retained ordinals are 1,801 and 10,801. | G5, D5.7 |
+| 17,999, 18,000 and 18,001 source records | Production retains the most recent 18,000 at most, in order (and custom limits such as 7,200 wrap identically). QA preserves every record, including the first. | R-05.1, R-05.4 |
+| 20,000 records across ring wraps | Verify full QA series and high errors deliberately placed at the start. Production first retained ordinal is 2,001 with `csv_dropped == 2,000`. | G5, D5.7 |
 | Record, byte and simulated-time boundaries | Test below, at and above each limit independently. End with an incomplete batch. Verify no unbounded queue, hidden loss or duplicate write. | R-05.3, D5.6 |
 | Fragments, reordering, duplicate packets and Pongs | Count each observation in the appropriate population. One committed snapshot cannot produce multiple corrections due to transport duplication. | K2, G4 |
 | Unavailable legacy measurements and large ticks | Preserve unavailable versus measured zero and adjacent uint64 values beyond double precision through export and readback. | D4.3, R-03.7 |

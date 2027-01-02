@@ -42,3 +42,7 @@ Because the SDK is game-agnostic and ships to multiple Lua runtimes and protobuf
 - [WAN validation specification — Evidence integrity](../../specs/wan-validation-spec.md#r-05-evidence-integrity)
 - [WAN validation specification — Measurement protocol](../../specs/wan-validation-spec.md#r-06-measurement-protocol)
 - [Phase 7, Block 2 delivery plan](../../specs/phase7-block2-sdk-wan-plan.md)
+
+## Amendment — Production CSV Capacity and Deduplication (`#45` / Card `#174`)
+- The default production circular CSV buffer was raised from `7,200` to **`18,000` rows** (10 min at 30 Hz / 5 min at 60 Hz), lazily allocated and reused on FIFO wrap-around, and remains configurable via `max_csv_rows` / `set_max_csv_rows(n)`.
+- The exporter tracks `csv_dirty` (cleared only after a successful `io.open`/`write`/`flush`/`close` or `love.filesystem.write`). `loci.quit()` with `auto_export_csv_on_quit = true` exports only when unexported rows exist (`has_unexported_csv()`), preventing duplicate CSVs when returning to a menu and exiting; manual exports (`F4` / `export_network_stats_csv`) preserve the buffer until a fresh `initial` connection, keeping history intact across reconnects.
