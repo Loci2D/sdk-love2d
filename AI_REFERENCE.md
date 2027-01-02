@@ -104,7 +104,8 @@ The SDK measures RTT in ms from correlated Pongs, subtracting server hold once. 
 - `loci.get_network_stats()` -> table: All aggregated metrics.
 - `loci.toggle_debug_overlay()`: Toggles the on-screen network telemetry HUD.
 - `loci.draw_debug_overlay(x, y)` / `loci.draw()`: Renders `[REDE] Ping: 42ms (min: 35 | max: 85) | Jitter: 8.2ms | Loss: 1.2% | Tick: 30.1 Hz`.
-- `loci.export_network_stats_csv([filepath])`: Exports telemetry to CSV (`logs/network_stats_<timestamp>.csv`).
+- `loci.export_network_stats_csv([filepath])`: Exports telemetry to CSV (`logs/network_stats_<timestamp>.csv`) and, when connection events exist, writes a sanitized `<base>_events.csv` sidecar (`loss_detected`, `recovery_started`, `playable_restored`, `terminal_failure`) distinguishing `snapshot_gap_ms` from `recovery_ms`.
+- `loci.export_network_events_csv([filepath])`: Explicitly exports the sanitized connection lifecycle events CSV (header-only when no outages occurred). Also inspectable via `loci.network_stats:get_connection_events()` and `get_network_stats()` (`connection_events_count`, `last_snapshot_gap_ms`, `last_recovery_ms`).
 - `loci.keypressed(key)`: Handles `F3` (toggle overlay) and `F4` (export CSV).
 - `loci.quit()`: Flushes and exports telemetry on game exit.
 - **Built-in Synthetic Network Simulator (`loci.netcode`)**:
