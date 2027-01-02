@@ -33,6 +33,9 @@ function sequence.sent(a, item)
         d.sequence = d.sequence or item.sequence
         d.last_time = item.time
         d.sent = (d.sent or 0)+1
+        if item.stop_reconcile then
+            d.reconcile_sent = (d.reconcile_sent or 0)+1
+        end
     end
     if a.profile == "LEGACY_UNSCOPED" then return end
     m.pending = m.pending or {}
