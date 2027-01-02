@@ -934,4 +934,33 @@ assert(sdk._active == a and revision() == saved_rev and #events == 0)
 sdk.disconnect()
 assert(live == 0)
 
+-- A malformed reply, stale correlation and socket errors must be observable
+-- without changing the pending join or exposing peer text or credentials.
+do
+    reset()
+    local trace = {}
+    sdk._observe = function(_, kind, row)
+        for _, value in pairs(row) do
+            assert(not tostring(value):find("PRIVATE", 1, true))
+        end
+        if kind:match("^admission_") then
+            trace[#trace+1] = row.result or row.cause or row.phase
+        end
+    end
+    local candidate = start()
+    local seq = candidate.pending
+    sdk._dispatch_raw_packet(string.char(128), candidate.udp)
+    deliver(candidate, response(seq+1, "joined", 9, token, 3))
+    deliver(candidate, response(seq, "PRIVATE", 9, token, 3))
+    candidate.udp.receive = function() return nil, "PRIVATE" end
+    candidate.udp.block = true
+    step(.26)
+    assert(candidate.pending == seq and not sdk._active)
+    confirm(candidate)
+    assert(sdk._active and not sdk._capture_failed)
+    assert(table.concat(trace, ",") == "framing,sequence,status,socket,send,matched")
+    sdk._observe = nil
+    sdk.disconnect()
+end
+
 print("PASS Slice 3 review regressions (P1-01..P1-04, P2-01)")

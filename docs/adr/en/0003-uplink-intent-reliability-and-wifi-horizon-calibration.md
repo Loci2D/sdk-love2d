@@ -47,3 +47,11 @@ We enhance the modular client SDK with uplink reliability, calibrated prediction
 - **Positive:** Local synthetic tests (`simulate_packet_loss` / `simulate_latency`) accurately reproduce bidirectional Wi-Fi asymmetry.
 - **Positive:** Zero extra steady-state heap allocations per frame when network simulation is disabled.
 - **Negative:** Active movement emits ~10 small UDP `MoveIntent` packets/sec (down from only edge changes), which is negligible on LAN/WAN connections.
+
+## Amendment — ACK/Snapshot-Driven Stop Reconciliation (`v0.7.x`)
+Under harsh networks (burst UDP packet loss and reordering), the initial 3-packet stop burst (`stop_redundancy_count = 3`, `60ms` window) can be dropped or overwritten by a delayed `MoveIntent`, leaving the character gliding until hitting an obstacle.
+
+- Introduces `loci.netcode.stop_reconcile_interval` (default `0.150s`; `<= 0` or `false` disables) while preserving the initial stop burst intact (zero extra traffic on clean networks).
+- After the initial burst completes, the SDK retries `move(0, 0)` with cooldown `max(stop_reconcile_interval, min(0.500, rtt_s))` **only** when an authoritative snapshot committed after the stop still reports speed `> 0.05` u/tick and the stop has not been confirmed or refused.
+- On scoped bindings (`loci2d v0.7.x`, ADR 0007), `ack_movement_sequence_id >= stop_sequence` suppresses reconciliation immediately even with residual velocity, keeping inertia, gradual deceleration, and knockback games unaffected. On `LEGACY_UNSCOPED` bindings, reconciliation is bounded by an internal cap of `12` retries per stop decision.
+- Honors `prediction.is_incapacitated`, `dashing_until`, and `loci.set_movement_policy(fn)`, revalidates eligibility at `protocol.handoff` time, and uses a reusable constant metadata table (`STOP_RECONCILE_META`) with zero per-frame allocations. Game-specific stop rules stay outside transport via `set_movement_policy`.

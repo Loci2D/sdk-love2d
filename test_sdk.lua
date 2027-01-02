@@ -181,6 +181,7 @@ assert(loci.netcode.reconciliation_threshold == 2.0, "reconciliation_threshold d
 assert(loci.netcode.prediction_timeout == 0.500, "prediction_timeout default must be 0.500s")
 assert(loci.netcode.intent_keepalive_interval == 0.100, "intent_keepalive_interval default must be 0.100s")
 assert(loci.netcode.stop_redundancy_count == 3, "stop_redundancy_count default must be 3")
+assert(loci.netcode.stop_reconcile_interval == 0.150, "stop_reconcile_interval default must be 0.150s")
 assert(type(loci.get_snapshot_buffer()) == "table", "get_snapshot_buffer must return a table")
 
 -- Test action helpers & position-to-direction conversion
@@ -1295,6 +1296,7 @@ assert(s7_ent.vx == 0, "explicit send_move(0, 0) sets vx = 0")
 -- 7.6 Symmetric outbound simulator in protocol + transport
 local udp_sent_packets = {}
 loci._send_intent = orig_s7_send
+loci._active.decision = nil
 loci._active.udp = {
     send = function(self, data) table.insert(udp_sent_packets, data) end,
     receive = function() return nil, "timeout" end,
@@ -2535,7 +2537,308 @@ do
 end
 
 -- ============================================================================
--- 10. Full-Match CSV Telemetry Preservation & Quit Deduplication (Card #174)
+-- 10. ACK/Snapshot-Driven Stop Reconciliation (Card #170 / ADR 0003 amendment)
+-- ============================================================================
+do
+    local transport_mod = require("loci.network.transport")
+    local schema_mod = require("loci.network.schema")
+    local orig_create_udp = transport_mod.create_udp
+    local orig_policy = loci._policy
+    local orig_interval = loci.netcode.stop_reconcile_interval
+    local orig_sim_latency = loci.netcode.simulate_latency
+    local orig_capabilities = loci._capabilities
+    local orig_clock = loci._clock
+    local orig_mock_time = loci._mock_time
+    local orig_hb = loci.netcode.heartbeat_interval
+
+    local ok_codec, codec = schema_mod.prepare("lib")
+    assert(ok_codec, "schema must prepare for stop reconciliation tests")
+
+    local now, wire, active_room, active_epoch
+    transport_mod.create_udp = function()
+        return {
+            receive = function() end,
+            close = function() end,
+            send = function(_, data)
+                wire[#wire + 1] = codec.decode("loci2d.GamePacket", data)
+                return #data
+            end,
+        }
+    end
+
+    local function deliver(pkt)
+        pkt.room_id = active_room
+        pkt.session_epoch = active_epoch
+        loci._dispatch_raw_packet(codec.encode("loci2d.ServerPacket", pkt))
+    end
+
+    local function push_world(tick, ack, vx, vy, props)
+        local prop_list = {}
+        if props then
+            for k, v in pairs(props) do
+                prop_list[#prop_list + 1] = { key = k, value = tostring(v) }
+            end
+        end
+        deliver({
+            sequence_id = tick,
+            ack_movement_sequence_id = ack,
+            world_state = {
+                tick = tick,
+                timestamp = tick * 33,
+                entities = {
+                    {
+                        id = 1,
+                        name = "StopTest",
+                        position = { x_bits = 0, y_bits = 0 },
+                        velocity = {
+                            x_bits = math.floor((vx or 0) * 65536 + 0.5),
+                            y_bits = math.floor((vy or 0) * 65536 + 0.5),
+                        },
+                        properties = prop_list,
+                    },
+                },
+            },
+        })
+    end
+
+    local function count_stops(from_idx)
+        local n = 0
+        for i = (from_idx or 1), #wire do
+            local m = wire[i].intent and wire[i].intent.move and wire[i].intent.move.direction
+            if m and (m.x_bits or 0) == 0 and (m.y_bits or 0) == 0 then
+                n = n + 1
+            end
+        end
+        return n
+    end
+
+    local function setup_session(legacy)
+        loci.disconnect()
+        now, wire = 100.0, {}
+        loci._mock_time = now
+        loci._clock = nil
+        loci._capabilities = 0
+        loci.netcode.simulate_latency = 0
+        loci.netcode.stop_reconcile_interval = 0.150
+        loci.netcode.heartbeat_interval = 10.0
+        loci.set_movement_policy(nil)
+        assert(loci.connect_with({
+            host = "peer",
+            port = 1,
+            player_name = "StopTest",
+            compatibility = legacy and "legacy" or "strict",
+            tick_rate = 30,
+        }))
+        local join_seq = wire[#wire].sequence_id
+        active_room = legacy and 0 or 4
+        active_epoch = legacy and 0 or 9
+        deliver({
+            sequence_id = join_seq,
+            response = {
+                sequence_id = join_seq,
+                status = "joined",
+                room_id = active_room,
+                session_epoch = active_epoch,
+                entity_id = legacy and 0 or 1,
+                session_token = "tok_stop",
+            },
+        })
+        push_world(1, 0, 0, 0)
+        return loci._active
+    end
+
+    local function advance(dt)
+        now = now + dt
+        loci._mock_time = now
+        loci.update(dt)
+    end
+
+    -- 10.1 SCOPED_ID: all 3 initial stops lost, snapshot keeps moving -> throttled reconcile with RTT
+    do
+        local a = setup_session(false)
+        loci.send_move(-1, 0)
+        local move_seq = wire[#wire].sequence_id
+        push_world(2, move_seq, -2.2, 0)
+
+        local mark = #wire + 1
+        loci.send_move(0, 0)
+        advance(0.035)
+        advance(0.035)
+        assert(count_stops(mark) == 3, "initial stop burst must emit 3 packets")
+
+        -- Server still reports stale velocity with ACK pointing only at move_seq
+        advance(0.100)
+        push_world(6, move_seq, -2.2, 0)
+        advance(0.040)
+        assert(count_stops(mark) == 3, "must NOT reconcile before 150ms interval elapses")
+
+        advance(0.020) -- total since 3rd stop = 160ms >= 150ms
+        assert(count_stops(mark) == 4, "must emit 1st reconcile stop after 150ms")
+        local rec_seq = wire[#wire].sequence_id
+
+        -- RTT = 250ms widens cooldown to 250ms
+        a.rtt_us = 250000
+        push_world(11, move_seq, -2.2, 0)
+        advance(0.160)
+        assert(count_stops(mark) == 4, "must respect RTT-scaled cooldown (250ms)")
+        advance(0.100) -- 260ms >= 250ms
+        assert(count_stops(mark) == 5, "must emit 2nd reconcile stop after RTT cooldown")
+
+        -- Once velocity reaches zero (even without new ACK), reconcile stops
+        push_world(19, move_seq, 0, 0)
+        advance(0.400)
+        assert(count_stops(mark) == 5, "must stop reconciling once authoritative velocity is zero")
+
+        -- Sanity: rec_seq was a valid stop sequence strictly after move_seq
+        assert(rec_seq > move_seq)
+    end
+
+    -- 10.2 SCOPED_ID: ACK covering stop suppresses reconcile even with residual velocity (inertia/knockback)
+    do
+        setup_session(false)
+        loci.send_move(1, 0)
+        local mark = #wire + 1
+        loci.send_move(0, 0)
+        local stop_seq = wire[#wire].sequence_id
+        advance(0.035)
+        advance(0.035)
+        assert(count_stops(mark) == 3)
+        for t = 1, 10 do
+            advance(0.050)
+            push_world(2 + t, stop_seq, 4.0, 0)
+        end
+        assert(count_stops(mark) == 3, "confirmed stop ACK must suppress reconcile despite residual velocity")
+    end
+
+    -- 10.3 LEGACY_UNSCOPED: reconciles without ACK and stops at safety cap (12 retries)
+    do
+        setup_session(true)
+        loci.send_move(-1, 0)
+        local mark = #wire + 1
+        loci.send_move(0, 0)
+        advance(0.035)
+        advance(0.035)
+        assert(count_stops(mark) == 3)
+        for t = 1, 20 do
+            advance(0.160)
+            push_world(2 + t, nil, -2.2, 0)
+        end
+        assert(count_stops(mark) == 15, "legacy reconcile must cap at 3 burst + 12 retries = 15, got " .. count_stops(mark))
+    end
+
+    -- 10.4 Guards: dashing_until, stunned_until, paralyzed_until, is_dead suppress reconcile
+    do
+        for _, guard in ipairs({
+            { key = "dashing_until", active = "100", clear = "0" },
+            { key = "stunned_until", active = "100", clear = "0" },
+            { key = "paralyzed_until", active = "100", clear = "0" },
+            { key = "is_dead", active = "true", clear = "false" },
+        }) do
+            setup_session(false)
+            loci.send_move(1, 0)
+            local move_seq = wire[#wire].sequence_id
+            local mark = #wire + 1
+            loci.send_move(0, 0)
+            advance(0.035)
+            advance(0.035)
+            assert(count_stops(mark) == 3)
+            push_world(5, move_seq, -2.2, 0, { [guard.key] = guard.active })
+            advance(0.300)
+            assert(count_stops(mark) == 3, guard.key .. " must suppress stop reconciliation")
+            push_world(15, move_seq, -2.2, 0, { [guard.key] = guard.clear })
+            advance(0.010)
+            assert(count_stops(mark) == 4, "clearing " .. guard.key .. " must resume stop reconciliation")
+        end
+    end
+
+    -- 10.5 Movement policy denial and server rejection suppress reconcile
+    do
+        local a = setup_session(false)
+        loci.send_move(1, 0)
+        local move_seq = wire[#wire].sequence_id
+        local mark = #wire + 1
+        loci.send_move(0, 0)
+        advance(0.035)
+        advance(0.035)
+        assert(count_stops(mark) == 3)
+
+        local allow_stop = false
+        assert(loci.set_movement_policy(function(_, input)
+            if input.kind == "stop" then return allow_stop end
+            return true
+        end))
+        push_world(5, move_seq, -2.2, 0)
+        advance(0.300)
+        assert(count_stops(mark) == 3, "movement policy denial must suppress stop reconciliation")
+
+        allow_stop = true
+        advance(0.010)
+        assert(count_stops(mark) == 4, "allowing policy must resume stop reconciliation")
+
+        -- Server rejection marks d.refused and halts further reconciliation
+        a.decision.refused = true
+        push_world(10, move_seq, -2.2, 0)
+        advance(0.400)
+        assert(count_stops(mark) == 4, "refused stop decision must not reconcile")
+    end
+
+    -- 10.6 Delayed outbound cancellation at handoff & single in-flight reconcile
+    do
+        local a = setup_session(false)
+        loci.send_move(1, 0)
+        local move_seq = wire[#wire].sequence_id
+        local mark = #wire + 1
+        loci.send_move(0, 0)
+        advance(0.035)
+        advance(0.035)
+        assert(count_stops(mark) == 3)
+
+        loci.netcode.simulate_latency = 0.080
+        push_world(5, move_seq, -2.2, 0)
+        advance(0.160)
+        assert(count_stops(mark) == 3, "reconcile stop must sit in outbound queue under latency")
+        local pending = 0
+        for _, item in ipairs(a.outbound) do
+            if item.stop_reconcile then pending = pending + 1 end
+        end
+        assert(pending == 1, "must enqueue exactly one in-flight stop reconcile")
+
+        -- Before delay expires, server reports stationary -> handoff must drop queued reconcile
+        advance(0.040)
+        push_world(8, move_seq, 0, 0)
+        advance(0.060)
+        assert(count_stops(mark) == 3, "handoff must cancel queued reconcile once server stops")
+    end
+
+    -- 10.7 Disabling via stop_reconcile_interval = 0 or false
+    for _, disabled in ipairs({ 0, false }) do
+        setup_session(false)
+        loci.netcode.stop_reconcile_interval = disabled
+        loci.send_move(1, 0)
+        local move_seq = wire[#wire].sequence_id
+        local mark = #wire + 1
+        loci.send_move(0, 0)
+        advance(0.035)
+        advance(0.035)
+        push_world(5, move_seq, -2.2, 0)
+        advance(0.500)
+        assert(count_stops(mark) == 3, "disabled stop_reconcile_interval must not reconcile")
+    end
+
+    loci.disconnect()
+    transport_mod.create_udp = orig_create_udp
+    loci.set_movement_policy(nil)
+    loci._policy = orig_policy
+    loci.netcode.stop_reconcile_interval = orig_interval
+    loci.netcode.simulate_latency = orig_sim_latency
+    loci.netcode.heartbeat_interval = orig_hb
+    loci._capabilities = orig_capabilities
+    loci._clock = orig_clock
+    loci._mock_time = orig_mock_time
+end
+
+-- ============================================================================
+-- 11. Full-Match CSV Telemetry Preservation & Quit Deduplication (Card #174)
 -- ============================================================================
 do
     local stats_mod = require("loci.telemetry.stats")
@@ -2545,7 +2848,7 @@ do
     local orig_io_open = io.open
     local orig_love = love
 
-    -- 10.1 Default 18,000 rows, lazy allocation, exact ordering & FIFO wrap
+    -- 11.1 Default 18,000 rows, lazy allocation, exact ordering & FIFO wrap
     local s = stats_mod.new({ clock = function() return 1.0 end })
     assert(s.max_csv_rows == 18000, "default max_csv_rows must be 18000")
     assert(#s.csv_rows == 0, "csv_rows must allocate lazily")
@@ -2593,7 +2896,7 @@ do
     assert(last_line:match("^610500,18500,"), "last retained row after wrap must be 18500, got " .. tostring(last_line))
     os.remove(wrap_path)
 
-    -- 10.2 set_max_csv_rows validation, shrink & expand
+    -- 11.2 set_max_csv_rows validation, shrink & expand
     local r = stats_mod.new({ max_csv_rows = 10, clock = function() return 1.0 end })
     for _, bad in ipairs({ 0, -5, 1.5, math.huge, "10" }) do
         local ok_set, err = r:set_max_csv_rows(bad)
@@ -2622,7 +2925,7 @@ do
     fh:close()
     os.remove(exp_path)
 
-    -- 10.3 Deduplication: manual export + quit, empty quit, F4 mid-match + quit, write failure retry
+    -- 11.3 Deduplication: manual export + quit, empty quit, F4 mid-match + quit, write failure retry
     local exports = {}
     local t_stats = stats_mod.new({ max_csv_rows = 100, clock = function() return 1.0 end })
     loci.network_stats = t_stats
@@ -2677,7 +2980,7 @@ do
     assert(#exports == 3 and exports[3].count == 5 and not t_stats:has_unexported_csv())
     for _, e in ipairs(exports) do os.remove(e.path) end
 
-    -- 10.4 Session lifecycle: resume/reconnect preserves CSV, fresh initial clears CSV
+    -- 11.4 Session lifecycle: resume/reconnect preserves CSV, fresh initial clears CSV
     local transport_mod = require("loci.network.transport")
     local schema_mod = require("loci.network.schema")
     local orig_create_udp = transport_mod.create_udp

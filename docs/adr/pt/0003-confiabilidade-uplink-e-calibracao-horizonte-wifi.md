@@ -47,3 +47,11 @@ Evoluímos o SDK modular com confiabilidade de uplink, tolerância calibrada de 
 - **Positivo:** Testes sintéticos locais (`simulate_packet_loss` / `simulate_latency`) reproduzem fielmente falhas bidirecionais de Wi-Fi.
 - **Positivo:** Zero alocações extras por frame em regime estacionário quando a simulação de rede está desabilitada.
 - **Negativo:** Em movimento contínuo, o cliente envia ~10 pacotes UDP pequenos de `MoveIntent` por segundo (antes enviados apenas em troca de direção), impacto insignificante em redes locais e modernas.
+
+## Emenda — Reconciliação de Parada Orientada a ACK/Snapshot (`v0.7.x`)
+Em redes severas (perda de pacotes em rajada e reordenação UDP), os 3 pacotes iniciais de parada (`stop_redundancy_count = 3`, janela de `60ms`) podem ser descartados ou sobrescritos por um `MoveIntent` atrasado, deixando o personagem deslizando até colidir com um obstáculo.
+
+- Introduz `loci.netcode.stop_reconcile_interval` (padrão `0.150s`; `<= 0` ou `false` desabilita), mantendo o burst inicial intacto (zero tráfego extra em rede limpa).
+- Após encerrar o burst inicial, o SDK reenvia `move(0, 0)` com cooldown `max(stop_reconcile_interval, min(0.500, rtt_s))` **somente** quando um snapshot autoritativo posterior à parada ainda reportar velocidade `> 0.05` u/tick e a parada não tiver sido confirmada nem recusada.
+- Em sessões scoped (`loci2d v0.7.x`, ADR 0007), `ack_movement_sequence_id >= stop_sequence` interrompe a reconciliação imediatamente mesmo com velocidade residual, preservando compatibilidade com jogos de inércia, desaceleração gradual ou knockback. Em sessões `LEGACY_UNSCOPED`, a reconciliação é limitada por teto interno de `12` tentativas por decisão de parada.
+- Respeita `prediction.is_incapacitated`, `dashing_until` e `loci.set_movement_policy(fn)`, revalida elegibilidade no instante de `protocol.handoff` e utiliza metadado constante reutilizável (`STOP_RECONCILE_META`) sem alocações por frame. Regras específicas de jogo permanecem fora do transporte, via `set_movement_policy`.

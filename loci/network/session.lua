@@ -518,8 +518,11 @@ function session.dispatch(ctx, data, udp, received)
     if a ~= before_a then a = nil end
     if b ~= before_b then b = nil end
     if not a and not b then return end
-    local packet = protocol.decode_server_packet((a or b).codec, data)
-    if not packet then return end
+    local packet, invalid = protocol.decode_server_packet((a or b).codec, data)
+    if not packet then
+        if b and ctx._observe then observe(b,"admission_invalid",{cause=invalid}) end
+        return
+    end
     -- Include decode time in the processing boundary. A callback while
     -- draining expiry may have replaced either owner on the same socket.
     now = session.settle(ctx)
@@ -527,7 +530,12 @@ function session.dispatch(ctx, data, udp, received)
     if b ~= ctx._candidate then b = nil end
     local r = packet.response
     if b and r then
-        local profile, code = protocol.classify(b, r)
+        local profile, code, ignored = protocol.classify(b, r)
+        -- Only fixed local classifications and numeric IDs. Peer text can contain secrets.
+        if ctx._observe then
+            observe(b,"admission_response",{sequence=r.sequence_id,pending=b.pending,
+                result=code or ignored or "matched"})
+        end
         if code then return session.fail(ctx, b, code) end
         if profile then return promote(ctx, b, r, profile, now) end
     end

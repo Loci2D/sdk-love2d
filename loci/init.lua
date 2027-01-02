@@ -56,6 +56,7 @@ local loci = {
         prediction_timeout = 0.500,       -- 500ms max silence before pausing prediction (absorbs Wi-Fi micro-stalls, stops ghosting)
         intent_keepalive_interval = 0.100,-- 100ms MoveIntent retransmission cadence while moving (UDP uplink reliability)
         stop_redundancy_count = 3,        -- Redundant stop packets emitted on transition to (0, 0)
+        stop_reconcile_interval = 0.150,  -- 150ms minimum cadence for ACK/snapshot-driven stop reconciliation (<= 0 or false disables)
         heartbeat_interval = 0.400,       -- 400ms heartbeat cadence (~2.5 pings/sec)
         connection_timeout = 4.0,         -- 4.0s silence threshold before declaring disconnect
         auto_reconnect = true,            -- Automatically re-join session upon packet loss eviction
@@ -223,10 +224,10 @@ local function command_owner()
     return a
 end
 
-function loci._send_intent(intent)
+function loci._send_intent(intent, meta)
     local a = loci._active
     if not a or not (intent.ping or intent.move or intent.move_to_pos or intent.action) then return false end
-    local ok, err = protocol_mod.send_intent(loci, a, intent)
+    local ok, err = protocol_mod.send_intent(loci, a, intent, meta)
     if err == "sequence_unavailable" then session.fail(loci, a, err) end
     return ok, err
 end
@@ -239,12 +240,12 @@ local function packet(input)
     return {move={direction={x_bits=bits(input.dx),y_bits=bits(input.dy)}}}
 end
 
-function loci._send_move_packet()
+function loci._send_move_packet(meta)
     local a = loci._active
     local d = a and a.decision
     if not d or d.input.kind=="destination" or not protocol_mod.playable(a) then return end
     if model.allowed(a,d.input) and d==a.decision then
-        return loci._send_intent(packet(d.input))
+        return loci._send_intent(packet(d.input), type(meta) == "table" and meta or nil)
     end
 end
 
