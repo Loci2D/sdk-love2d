@@ -3047,4 +3047,239 @@ do
     love = orig_love
 end
 
+-- ============================================================================
+-- 12. Connection Loss, Recovery & Snapshot Gap Telemetry (Card #175 / Issue #46)
+-- ============================================================================
+do
+    local transport_mod = require("loci.network.transport")
+    local schema_mod = require("loci.network.schema")
+    local stats_mod = require("loci.telemetry.stats")
+    local orig_create_udp = transport_mod.create_udp
+    local orig_stats = loci.network_stats
+    local orig_auto = loci.netcode.auto_export_csv_on_quit
+    local orig_caps = loci._capabilities
+    local orig_mock_time = loci._mock_time
+    local orig_clock = loci._clock
+    local orig_auto_rec = loci.netcode.auto_reconnect
+    local orig_io_open = io.open
+    local orig_export_fn = loci.export_network_stats_csv
+
+    local ok_codec, codec = schema_mod.prepare("lib")
+    assert(ok_codec)
+
+    local now, wire = 100.0, {}
+    local function set_now(t)
+        now = t
+        loci._mock_time = t
+    end
+    transport_mod.create_udp = function()
+        return {
+            receive = function() end,
+            close = function() end,
+            send = function(_, data)
+                wire[#wire + 1] = codec.decode("loci2d.GamePacket", data)
+                return #data
+            end,
+        }
+    end
+    local function deliver(pkt, room, epoch, udp)
+        pkt.room_id, pkt.session_epoch = room, epoch
+        loci._dispatch_raw_packet(codec.encode("loci2d.ServerPacket", pkt), udp)
+    end
+    local function push_world(tick, room, epoch, ent_id, ack)
+        deliver({
+            sequence_id = tick,
+            ack_movement_sequence_id = ack or 0,
+            world_state = {
+                tick = tick,
+                timestamp = tick * 33,
+                entities = {
+                    { id = ent_id or 1, name = "EvTest", position = { x_bits = 0, y_bits = 0 } }
+                },
+            },
+        }, room, epoch)
+    end
+    local function file_exists(path)
+        local f = io.open(path, "r")
+        if f then f:close(); return true end
+        return false
+    end
+    local function read_all(path)
+        local f = assert(io.open(path, "r"))
+        local body = f:read("*a")
+        f:close()
+        return body
+    end
+
+    local t_stats = stats_mod.new({ clock = function() return now end })
+    loci.network_stats = t_stats
+    loci._clock = nil
+    loci._capabilities = 0
+    loci.netcode.auto_reconnect = true
+    loci.netcode.auto_export_csv_on_quit = true
+
+    -- 12.1 Outage + auto-reconnect distinguishing snapshot_gap_ms vs recovery_ms without leaking secrets
+    loci.disconnect()
+    wire = {}
+    set_now(100.000)
+    assert(loci.connect_with({
+        host = "peer",
+        port = 1,
+        player_name = "EvTest",
+        access_token = "INVITE_SECRET_ABC",
+        tick_rate = 30,
+    }))
+    local j1 = wire[#wire].sequence_id
+    deliver({
+        sequence_id = j1,
+        response = {
+            sequence_id = j1, status = "joined", room_id = 4, session_epoch = 10,
+            entity_id = 1, session_token = "SECRET_TOKEN_XYZ",
+        },
+    }, 4, 10)
+    push_world(144, 4, 10, 1, 0)
+    assert(t_stats.connection_events_count == 0, "healthy initial join must emit 0 outage events")
+
+    -- 4.1s silence triggers watchdog (loss_detected + recovery_started)
+    set_now(104.100)
+    loci.update(0.100)
+    local cand = assert(loci._candidate)
+    local j2 = wire[#wire].sequence_id
+    assert(t_stats.connection_events_count == 2)
+
+    -- Server resumes at t=106.002 with same entity and tick 324 (gap = 6002ms, recovery = 1902ms)
+    set_now(106.002)
+    deliver({
+        sequence_id = j2,
+        response = {
+            sequence_id = j2, status = "resumed", room_id = 4, session_epoch = 11,
+            entity_id = 1, session_token = "SECRET_TOKEN_XYZ",
+        },
+    }, 4, 11, cand.udp)
+    push_world(324, 4, 11, 1, 0)
+
+    local evs = t_stats:get_connection_events()
+    assert(#evs == 3, "expected loss_detected, recovery_started, playable_restored; got " .. #evs)
+    assert(evs[1].event == "loss_detected" and evs[1].last_server_tick == 144)
+    assert(evs[2].event == "recovery_started" and evs[2].operation == "auto_reconnect")
+    assert(evs[3].event == "playable_restored")
+    assert(evs[3].same_entity == true and evs[3].last_server_tick == 144 and evs[3].resumed_server_tick == 324)
+    assert(math.abs(evs[3].snapshot_gap_ms - 6002.0) < 1.0, "snapshot_gap_ms mismatch: " .. tostring(evs[3].snapshot_gap_ms))
+    assert(math.abs(evs[3].recovery_ms - 1902.0) < 1.0, "recovery_ms mismatch: " .. tostring(evs[3].recovery_ms))
+    assert(t_stats.last_snapshot_gap_ms and t_stats.last_recovery_ms and t_stats.last_snapshot_gap_ms > t_stats.last_recovery_ms)
+
+    local base_csv = os.tmpname() .. ".csv"
+    local p, n, ev_p, ev_n = t_stats:export_csv(base_csv)
+    assert(p == base_csv and n == 2 and ev_p and ev_n == 3 and not t_stats:has_unexported_csv())
+    local main_body = read_all(p)
+    local ev_body = read_all(ev_p)
+    assert(main_body:match("^client_time_ms,server_tick,rtt_ms,jitter_ms,delta_snapshot_ms,loss_pct,fps\n"))
+    assert(ev_body:match("^client_time_ms,event,operation,code,room_id,session_epoch,entity_id,same_entity,last_server_tick,resumed_server_tick,snapshot_gap_ms,recovery_ms\n"))
+    assert(not main_body:find("SECRET_TOKEN_XYZ", 1, true) and not main_body:find("INVITE_SECRET_ABC", 1, true))
+    assert(not ev_body:find("SECRET_TOKEN_XYZ", 1, true) and not ev_body:find("INVITE_SECRET_ABC", 1, true))
+    assert(ev_body:find("playable_restored", 1, true) and ev_body:find(",true,144,324,", 1, true))
+    os.remove(p)
+    os.remove(ev_p)
+
+    -- 12.2 Terminal failure after outage and terminal failure on initial join (with 0 snapshots)
+    set_now(110.500)
+    loci.update(0.100) -- watchdog fires at 106.002 + 4.0 = 110.002
+    assert(loci._candidate ~= nil)
+    set_now(119.000) -- exceeds 8s auto_reconnect deadline
+    loci.update(0.100)
+    evs = t_stats:get_connection_events()
+    local last_ev = evs[#evs]
+    assert(last_ev.event == "terminal_failure" and last_ev.code == "join_timeout")
+    assert(last_ev.snapshot_gap_ms and last_ev.recovery_ms and last_ev.snapshot_gap_ms > last_ev.recovery_ms)
+
+    -- Fresh initial join that times out with 0 snapshot rows still triggers auto-export on quit
+    loci.disconnect()
+    t_stats:clear_csv()
+    t_stats:clear_connection_events()
+    wire = {}
+    set_now(200.000)
+    assert(loci.connect_with({ host = "peer", port = 1, player_name = "EvTest", tick_rate = 30 }))
+    assert(t_stats.csv_count == 0 and t_stats.connection_events_count == 0)
+    set_now(204.500)
+    loci.update(0.100)
+    assert(t_stats.connection_events_count == 1 and t_stats:has_unexported_csv())
+    local quit_exports = 0
+    local saved_paths = {}
+    loci.export_network_stats_csv = function()
+        local out = os.tmpname() .. ".csv"
+        local op, _, oep = t_stats:export_csv(out)
+        if op then
+            quit_exports = quit_exports + 1
+            saved_paths[#saved_paths + 1] = op
+            if oep then saved_paths[#saved_paths + 1] = oep end
+            return op, oep
+        end
+    end
+    loci.quit()
+    assert(quit_exports == 1 and not t_stats:has_unexported_csv())
+    loci.quit()
+    assert(quit_exports == 1, "second quit must not re-export events")
+    for _, fp in ipairs(saved_paths) do os.remove(fp) end
+    loci.export_network_stats_csv = orig_export_fn
+
+    -- 12.3 Stable session: 0 events, export_csv does not create sidecar, explicit export_events_csv writes header
+    loci.disconnect()
+    t_stats:clear_csv()
+    t_stats:clear_connection_events()
+    wire = {}
+    set_now(300.000)
+    assert(loci.connect_with({ host = "peer", port = 1, player_name = "EvTest", tick_rate = 30 }))
+    local j3 = wire[#wire].sequence_id
+    deliver({
+        sequence_id = j3,
+        response = {
+            sequence_id = j3, status = "joined", room_id = 4, session_epoch = 12,
+            entity_id = 2, session_token = "tok3",
+        },
+    }, 4, 12)
+    for t = 1, 10 do
+        set_now(300.000 + t * 0.033)
+        push_world(t, 4, 12, 2, 0)
+    end
+    assert(t_stats.connection_events_count == 0)
+    local stable_csv = os.tmpname() .. ".csv"
+    local stable_ev = stable_csv:gsub("%.csv$", "_events.csv")
+    local sp, sn, sep = t_stats:export_csv(stable_csv)
+    assert(sp == stable_csv and sn == 10 and sep == nil and not file_exists(stable_ev))
+    local ep_out, en_out = t_stats:export_events_csv(stable_ev)
+    assert(ep_out == stable_ev and en_out == 0 and file_exists(stable_ev))
+    os.remove(stable_csv)
+    os.remove(stable_ev)
+
+    -- 12.4 Sidecar write failure keeps dirty flag set, and FIFO event ring caps at max_connection_events
+    local capped = stats_mod.new({ max_connection_events = 3, clock = function() return 1.0 end })
+    for i = 1, 5 do
+        capped:record_connection_loss({ now = i, room_id = 1, session_epoch = i, entity_id = 1, last_server_tick = i })
+    end
+    assert(capped.connection_events_count == 3 and capped.connection_events_dropped == 2)
+    local cap_evs = capped:get_connection_events()
+    assert(#cap_evs == 3 and cap_evs[1].session_epoch == 3 and cap_evs[3].session_epoch == 5)
+    capped:record_telemetry_row(1000, 1, 60)
+    local calls = 0
+    io.open = function()
+        calls = calls + 1
+        if calls == 2 then return nil, "disk_full" end
+        local good = function() return true end
+        return { write = good, flush = good, close = good }
+    end
+    assert(not capped:export_csv("fail_sidecar.csv") and capped:has_unexported_csv())
+    io.open = orig_io_open
+
+    loci.disconnect()
+    transport_mod.create_udp = orig_create_udp
+    loci.network_stats = orig_stats
+    loci.netcode.auto_export_csv_on_quit = orig_auto
+    loci.netcode.auto_reconnect = orig_auto_rec
+    loci._capabilities = orig_caps
+    loci._mock_time = orig_mock_time
+    loci._clock = orig_clock
+    loci.export_network_stats_csv = orig_export_fn
+    io.open = orig_io_open
+end
+
 print("All loci_client.lua SDK unit tests passed successfully!")

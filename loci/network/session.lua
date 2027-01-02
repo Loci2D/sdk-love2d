@@ -34,6 +34,11 @@ local function operation(owner)
     return owner.operation
 end
 
+local function event_operation(op)
+    if op == exceptional then return "sequence_recovery" end
+    return op or ""
+end
+
 local function deliver(ctx, event)
     local failure = failures[event.code]
     local context = {
@@ -98,6 +103,9 @@ local function retire(ctx)
 end
 
 local function failure(ctx, owner, code)
+    local pre_snap_time = ctx._last_state_received_time
+    local pre_snap_tick = ctx._last_state_tick
+    local fail_room, fail_epoch, fail_entity = owner.room, owner.epoch, owner.id
     if owner == ctx._candidate then
         cancel(ctx)
         if owner.operation == exceptional then
@@ -114,7 +122,20 @@ local function failure(ctx, owner, code)
     else
         return
     end
-    return {owner=owner,operation = operation(owner), code = code}
+    local op = operation(owner)
+    if ctx.network_stats and ctx.network_stats.record_terminal_failure then
+        ctx.network_stats:record_terminal_failure({
+            now = ctx._now(),
+            operation = op,
+            code = code,
+            room_id = fail_room,
+            session_epoch = fail_epoch,
+            entity_id = fail_entity,
+            last_snapshot_time = pre_snap_time,
+            last_server_tick = pre_snap_tick,
+        })
+    end
+    return {owner=owner,operation = op, code = code}
 end
 
 function session.fail(ctx, owner, code)
@@ -202,6 +223,17 @@ function session.start(ctx, options, resume)
     if not sent then
         cancel(ctx)
         return false, err
+    end
+    if b.operation == "explicit_resume" and ctx.network_stats and ctx.network_stats.record_recovery_started then
+        ctx.network_stats:record_recovery_started({
+            now = b.started,
+            operation = "explicit_resume",
+            room_id = b.room,
+            session_epoch = b.known and b.known.epoch or 0,
+            entity_id = b.known and b.known.id or nil,
+            last_snapshot_time = ctx._last_state_received_time,
+            last_server_tick = ctx._last_state_tick,
+        })
     end
     ctx._staged_token = nil
     return true
@@ -357,6 +389,17 @@ local function recover(ctx, a, purpose, now)
     end
     ctx._candidate = b
     observe(b,"recovery",{deadline=b.deadline,watchdog=a.watchdog,previous=a.epoch})
+    if ctx.network_stats and ctx.network_stats.record_recovery_started then
+        ctx.network_stats:record_recovery_started({
+            now = b.started,
+            operation = event_operation(purpose),
+            room_id = a.room,
+            session_epoch = a.epoch,
+            entity_id = a.id,
+            last_snapshot_time = ctx._last_state_received_time,
+            last_server_tick = ctx._last_state_tick,
+        })
+    end
     return b
 end
 
@@ -399,6 +442,17 @@ function session.publish(ctx, a, player)
     end
     ctx.my_entity_id, a.played = player, true
     if fresh then observe(a,"revision",{restored=a.notify or false}) end
+    if (fresh or a.notify) and ctx.network_stats and ctx.network_stats.record_playable_restored then
+        ctx.network_stats:record_playable_restored({
+            now = a.committed or ctx._now(),
+            force = a.notify == true,
+            operation = event_operation(a.operation),
+            room_id = a.room,
+            session_epoch = a.epoch,
+            entity_id = player,
+            server_tick = ctx._last_state_tick,
+        })
+    end
     if a.notify then
         observe(a,"restoration_due",{consumed=true})
         a.notify = false
@@ -411,6 +465,21 @@ local function lost(ctx, a, b, now, tied)
         if b and b.operation == exceptional and tied then cancel(ctx) end
         return failure(ctx, a, "transport_timeout")
     end
+    local pre_snap_time = ctx._last_state_received_time
+    local pre_snap_tick = ctx._last_state_tick
+    local will_auto = not b and not a.unsafe and ctx.netcode.auto_reconnect
+    local loss_op = ((b and b.operation == exceptional and not tied) or will_auto) and "auto_reconnect" or "session"
+    if ctx.network_stats and ctx.network_stats.record_connection_loss then
+        ctx.network_stats:record_connection_loss({
+            now = now,
+            operation = loss_op,
+            room_id = a.room,
+            session_epoch = a.epoch,
+            entity_id = a.id,
+            last_snapshot_time = pre_snap_time,
+            last_server_tick = pre_snap_tick,
+        })
+    end
     local retry
     if b and b.operation == exceptional then
         if tied then
@@ -418,7 +487,7 @@ local function lost(ctx, a, b, now, tied)
         else
             b.lost, retry = true, b
         end
-    elseif not b and not a.unsafe and ctx.netcode.auto_reconnect then
+    elseif will_auto then
         retry = recover(ctx, a, "auto_reconnect", now)
     end
     retire(ctx)

@@ -64,7 +64,9 @@ NetworkStats.__index = NetworkStats
 NetworkStats.CircularBuffer = CircularBuffer
 
 local DEFAULT_MAX_CSV_ROWS = 18000 -- 10 minutes at 30 Hz / 5 minutes at 60 Hz
+local DEFAULT_MAX_CONNECTION_EVENTS = 256
 NetworkStats.DEFAULT_MAX_CSV_ROWS = DEFAULT_MAX_CSV_ROWS
+NetworkStats.DEFAULT_MAX_CONNECTION_EVENTS = DEFAULT_MAX_CONNECTION_EVENTS
 
 local function valid_row_limit(n)
     return type(n) == "number" and n >= 1 and n < math.huge and n == math.floor(n)
@@ -110,7 +112,48 @@ function NetworkStats.new(opts)
     self.csv_dirty = false
     self.csv_dropped = 0
 
+    -- Bounded circular pool for sanitized connection lifecycle events (Card #175 / Issue #46)
+    self.max_connection_events = valid_row_limit(opts.max_connection_events)
+        and opts.max_connection_events or DEFAULT_MAX_CONNECTION_EVENTS
+    self.connection_events = {}
+    self.connection_events_index = 1
+    self.connection_events_count = 0
+    self.connection_events_dropped = 0
+    self.events_dirty = false
+    self._outage_episode = nil
+    self.last_snapshot_gap_ms = nil
+    self.last_recovery_ms = nil
+
     return self
+end
+
+local function push_connection_event(self, ev)
+    local row = self.connection_events[self.connection_events_index]
+    if not row then
+        row = {}
+        self.connection_events[self.connection_events_index] = row
+    end
+    local now = ev.now or (self.clock and self.clock()) or 0
+    row.client_time_ms = math.floor(now * 1000)
+    row.event = tostring(ev.event or "")
+    row.operation = tostring(ev.operation or "")
+    row.code = tostring(ev.code or "")
+    row.room_id = ev.room_id ~= nil and assert(ids.normalize(ev.room_id)) or 0
+    row.session_epoch = tonumber(ev.session_epoch) or 0
+    row.entity_id = ev.entity_id ~= nil and assert(ids.normalize(ev.entity_id)) or nil
+    row.same_entity = ev.same_entity
+    row.last_server_tick = ev.last_server_tick ~= nil and assert(ids.normalize(ev.last_server_tick)) or nil
+    row.resumed_server_tick = ev.resumed_server_tick ~= nil and assert(ids.normalize(ev.resumed_server_tick)) or nil
+    row.snapshot_gap_ms = ev.snapshot_gap_ms
+    row.recovery_ms = ev.recovery_ms
+
+    if self.connection_events_count == self.max_connection_events then
+        self.connection_events_dropped = self.connection_events_dropped + 1
+    else
+        self.connection_events_count = self.connection_events_count + 1
+    end
+    self.connection_events_index = (self.connection_events_index % self.max_connection_events) + 1
+    self.events_dirty = true
 end
 
 function NetworkStats:clear_csv()
@@ -120,8 +163,168 @@ function NetworkStats:clear_csv()
     self.csv_dropped = 0
 end
 
+function NetworkStats:clear_connection_events()
+    self.connection_events_index = 1
+    self.connection_events_count = 0
+    self.connection_events_dropped = 0
+    self.events_dirty = false
+    self._outage_episode = nil
+    self.last_snapshot_gap_ms = nil
+    self.last_recovery_ms = nil
+end
+
+function NetworkStats:has_unexported_events()
+    return self.events_dirty == true and self.connection_events_count > 0
+end
+
 function NetworkStats:has_unexported_csv()
-    return self.csv_dirty == true and self.csv_count > 0
+    return (self.csv_dirty == true and self.csv_count > 0)
+        or (self.events_dirty == true and self.connection_events_count > 0)
+end
+
+function NetworkStats:record_connection_loss(info)
+    info = info or {}
+    local now = info.now or (self.clock and self.clock()) or 0
+    local last_snap_time = info.last_snapshot_time or self.last_snapshot_time
+    local last_tick = info.last_server_tick ~= nil and info.last_server_tick or self.last_server_tick
+    local gap_ms = last_snap_time ~= nil and math.max(0, (now - last_snap_time) * 1000.0) or nil
+    self._outage_episode = {
+        detected_at = now,
+        recovery_started_at = nil,
+        last_snapshot_time = last_snap_time,
+        last_server_tick = last_tick,
+        room_id = info.room_id,
+        session_epoch = info.session_epoch,
+        entity_id = info.entity_id,
+        operation = info.operation,
+    }
+    push_connection_event(self, {
+        now = now,
+        event = "loss_detected",
+        operation = info.operation,
+        room_id = info.room_id,
+        session_epoch = info.session_epoch,
+        entity_id = info.entity_id,
+        last_server_tick = last_tick,
+        snapshot_gap_ms = gap_ms,
+    })
+end
+
+function NetworkStats:record_recovery_started(info)
+    info = info or {}
+    local now = info.now or (self.clock and self.clock()) or 0
+    local ep = self._outage_episode
+    if ep then
+        ep.recovery_started_at = ep.recovery_started_at or now
+        ep.operation = info.operation or ep.operation
+    else
+        ep = {
+            detected_at = nil,
+            recovery_started_at = now,
+            last_snapshot_time = info.last_snapshot_time or self.last_snapshot_time,
+            last_server_tick = info.last_server_tick ~= nil and info.last_server_tick or self.last_server_tick,
+            room_id = info.room_id,
+            session_epoch = info.session_epoch,
+            entity_id = info.entity_id,
+            operation = info.operation,
+        }
+        self._outage_episode = ep
+    end
+    local gap_ms = ep.last_snapshot_time ~= nil and math.max(0, (now - ep.last_snapshot_time) * 1000.0) or nil
+    push_connection_event(self, {
+        now = now,
+        event = "recovery_started",
+        operation = info.operation,
+        room_id = info.room_id,
+        session_epoch = info.session_epoch,
+        entity_id = info.entity_id,
+        last_server_tick = ep.last_server_tick,
+        snapshot_gap_ms = gap_ms,
+    })
+end
+
+function NetworkStats:record_playable_restored(info)
+    info = info or {}
+    local ep = self._outage_episode
+    if not ep and not info.force then return false end
+    local now = info.now or (self.clock and self.clock()) or 0
+    local last_snap_time = ep and ep.last_snapshot_time or info.last_snapshot_time
+    local last_tick = ep and ep.last_server_tick or info.last_server_tick
+    local gap_ms = last_snap_time ~= nil and math.max(0, (now - last_snap_time) * 1000.0) or nil
+    local ref_t = ep and (ep.detected_at or ep.recovery_started_at) or info.started_at
+    local recovery_ms = ref_t ~= nil and math.max(0, (now - ref_t) * 1000.0) or nil
+    local same_entity = nil
+    if ep and ep.entity_id ~= nil and info.entity_id ~= nil then
+        same_entity = (ep.entity_id == info.entity_id)
+    end
+    self.last_snapshot_gap_ms = gap_ms
+    self.last_recovery_ms = recovery_ms
+    self._outage_episode = nil
+    push_connection_event(self, {
+        now = now,
+        event = "playable_restored",
+        operation = info.operation or (ep and ep.operation),
+        room_id = info.room_id,
+        session_epoch = info.session_epoch,
+        entity_id = info.entity_id,
+        same_entity = same_entity,
+        last_server_tick = last_tick,
+        resumed_server_tick = info.server_tick,
+        snapshot_gap_ms = gap_ms,
+        recovery_ms = recovery_ms,
+    })
+    return true
+end
+
+function NetworkStats:record_terminal_failure(info)
+    info = info or {}
+    local now = info.now or (self.clock and self.clock()) or 0
+    local ep = self._outage_episode
+    local last_snap_time = (ep and ep.last_snapshot_time) or info.last_snapshot_time or self.last_snapshot_time
+    local last_tick = (ep and ep.last_server_tick)
+        or (info.last_server_tick ~= nil and info.last_server_tick)
+        or self.last_server_tick
+    local gap_ms = last_snap_time ~= nil and math.max(0, (now - last_snap_time) * 1000.0) or nil
+    local ref_t = ep and (ep.detected_at or ep.recovery_started_at) or nil
+    local recovery_ms = ref_t ~= nil and math.max(0, (now - ref_t) * 1000.0) or nil
+    self._outage_episode = nil
+    push_connection_event(self, {
+        now = now,
+        event = "terminal_failure",
+        operation = info.operation or (ep and ep.operation),
+        code = info.code,
+        room_id = info.room_id or (ep and ep.room_id),
+        session_epoch = info.session_epoch or (ep and ep.session_epoch),
+        entity_id = info.entity_id or (ep and ep.entity_id),
+        last_server_tick = last_tick,
+        snapshot_gap_ms = gap_ms,
+        recovery_ms = recovery_ms,
+    })
+end
+
+function NetworkStats:get_connection_events()
+    local out = {}
+    local count = self.connection_events_count
+    if count == 0 then return out end
+    local start = count == self.max_connection_events and self.connection_events_index or 1
+    for i = 0, count - 1 do
+        local src = self.connection_events[(start - 1 + i) % self.max_connection_events + 1]
+        out[i + 1] = {
+            client_time_ms = src.client_time_ms,
+            event = src.event,
+            operation = src.operation,
+            code = src.code,
+            room_id = src.room_id,
+            session_epoch = src.session_epoch,
+            entity_id = src.entity_id,
+            same_entity = src.same_entity,
+            last_server_tick = src.last_server_tick,
+            resumed_server_tick = src.resumed_server_tick,
+            snapshot_gap_ms = src.snapshot_gap_ms,
+            recovery_ms = src.recovery_ms,
+        }
+    end
+    return out
 end
 
 function NetworkStats:set_max_csv_rows(limit)
@@ -153,7 +356,10 @@ function NetworkStats:begin_session(elapsed, reset_csv)
     self.total_packets_received,self.total_packets_expected,self.out_of_order_count = 0,0,0
     self.loss_pct,self.tick_hz,self.delta_snapshot_ms = 0,0,0
     self.keyframe_recovery_ms,self.geometry_recovery_ms,self.correction_error,self.diagnostic=nil,nil,nil,nil
-    if reset_csv then self:clear_csv() end
+    if reset_csv then
+        self:clear_csv()
+        self:clear_connection_events()
+    end
 end
 
 function NetworkStats:record_rtt(rtt_ms)
@@ -288,7 +494,15 @@ function NetworkStats:get_stats()
         max_csv_rows = self.max_csv_rows,
         csv_dropped = self.csv_dropped,
         csv_dirty = self.csv_dirty,
+        connection_events_count = self.connection_events_count,
+        connection_events_dropped = self.connection_events_dropped,
+        last_snapshot_gap_ms = self.last_snapshot_gap_ms,
+        last_recovery_ms = self.last_recovery_ms,
     }
+end
+
+function NetworkStats:export_events_csv(filepath)
+    return exporter.export_events_csv(self, filepath)
 end
 
 function NetworkStats:export_csv(filepath)

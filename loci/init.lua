@@ -887,9 +887,25 @@ end
 
 function loci.export_network_stats_csv(filepath)
     if loci.network_stats then
-        local path, count = loci.network_stats:export_csv(filepath)
+        local path, count, events_path, events_count = loci.network_stats:export_csv(filepath)
         if path then
-            print(string.format("[NetworkStats] Telemetry exported to: %s (%d snapshots)", path, count or 0))
+            if events_path then
+                print(string.format("[NetworkStats] Telemetry exported to: %s (%d snapshots), events: %s (%d events)",
+                    path, count or 0, events_path, events_count or 0))
+            else
+                print(string.format("[NetworkStats] Telemetry exported to: %s (%d snapshots)", path, count or 0))
+            end
+            return path, events_path
+        end
+    end
+    return nil
+end
+
+function loci.export_network_events_csv(filepath)
+    if loci.network_stats then
+        local path, count = loci.network_stats:export_events_csv(filepath)
+        if path then
+            print(string.format("[NetworkStats] Connection events exported to: %s (%d events)", path, count or 0))
             return path
         end
     end
