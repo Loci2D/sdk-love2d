@@ -11,6 +11,56 @@ local model = require(prefix .. "netcode.model")
 local observe = require(prefix .. "telemetry.observe")
 local protocol = {}
 
+local STOP_RECONCILE_SPEED_EPS = 0.05
+local STOP_RECONCILE_MAX_RETRIES = 12
+local STOP_RECONCILE_MAX_RTT = 0.500
+
+function protocol.stop_reconcile_cooldown(ctx, owner)
+    local interval = ctx.netcode and ctx.netcode.stop_reconcile_interval
+    if type(interval) ~= "number" or not (interval > 0 and interval < math.huge) then return nil end
+    local rtt_s
+    if owner and owner.rtt_us ~= nil then
+        rtt_s = owner.rtt_us / 1000000
+    elseif ctx.network_stats and ctx.network_stats.last_rtt and type(ctx.network_stats.rtt) == "number" then
+        rtt_s = ctx.network_stats.rtt / 1000
+    end
+    if rtt_s and rtt_s > 0 and rtt_s < math.huge then
+        return math.max(interval, math.min(STOP_RECONCILE_MAX_RTT, rtt_s))
+    end
+    return interval
+end
+
+local function stop_confirmed(owner, d)
+    return owner.profile ~= "LEGACY_UNSCOPED"
+        and d.sequence ~= nil
+        and owner.movement ~= nil
+        and owner.movement.confirmed ~= nil
+        and not ids.compare_ids(owner.movement.confirmed, d.sequence)
+end
+
+local function is_dashing(ctx, ent)
+    local cur_tick = ctx._last_state_tick or 0
+    local dashing_until = ids.normalize(ent:get("dashing_until")) or 0
+    return ids.compare_ids(cur_tick, dashing_until)
+end
+
+function protocol.can_reconcile_stop(ctx, owner, d, is_incapacitated)
+    if not protocol.stop_reconcile_cooldown(ctx, owner) then return false end
+    if not protocol.playable(owner) then return false end
+    if not d or d ~= owner.decision or d.input.kind ~= "stop" or d.refused then return false end
+    if (ctx._active_move_dx or 0) ~= 0 or (ctx._active_move_dy or 0) ~= 0 then return false end
+    if (d.reconcile_sent or 0) >= STOP_RECONCILE_MAX_RETRIES then return false end
+    if is_incapacitated == nil then is_incapacitated = ctx._incapacitated() end
+    if is_incapacitated then return false end
+    if stop_confirmed(owner, d) then return false end
+    if owner.committed == nil or owner.committed < d.started then return false end
+    local ent = ctx.entities[owner.id]
+    if not ent or is_dashing(ctx, ent) then return false end
+    local vx = ent.server_vx or 0
+    local vy = ent.server_vy or 0
+    return (vx * vx + vy * vy) > (STOP_RECONCILE_SPEED_EPS * STOP_RECONCILE_SPEED_EPS)
+end
+
 function protocol.encode_game_packet(codec, sequence, now, intent, room, epoch, ack, request)
     return codec.encode("loci2d.GamePacket", {
         sequence_id = sequence, timestamp = math.floor(now * 1000),
@@ -47,8 +97,15 @@ function protocol.handoff(owner, item, now)
         now = ctx._now()
         if d.input.kind=="direction" and ctx._incapacitated() then return false end
     end
-    if d and d.input.kind=="stop" and (now > d.started+.5 or
-        (d.last_time and now < d.last_time+.030) or (d.sent or 0)>=3) then return false end
+    if d and d.input.kind=="stop" then
+        if item.stop_reconcile then
+            local cooldown = protocol.stop_reconcile_cooldown(ctx, owner)
+            if not cooldown or not protocol.can_reconcile_stop(ctx, owner, d, ctx._incapacitated()) then return false end
+            if d.last_time and now < d.last_time + cooldown then return false end
+        elseif now > d.started+.5 or (d.last_time and now < d.last_time+.030) or (d.sent or 0)>=3 then
+            return false
+        end
+    end
     local r, intent = item.repair, item.intent
     if r then
         if r.queued ~= item.sequence or not repair.ready(r, now) then return false end
@@ -74,7 +131,8 @@ function protocol.handoff(owner, item, now)
     end
     observe(owner,"send",{sequence=item.sequence,decision=d and d.id,
         input=d and d.input.kind or item.kind,phase=item.join and "join" or item.ping and "ping"
-        or item.stall_stop and "safety" or r and "repair" or "gameplay",sent=now,bytes=#item.data})
+        or item.stall_stop and "safety" or r and "repair" or "gameplay",sent=now,bytes=#item.data,
+        reconcile=item.stop_reconcile and true or nil})
     if r then
         repair.sent(r, now)
         if item.ping then ctx._last_heartbeat_time = now end
@@ -90,7 +148,7 @@ function protocol.handoff(owner, item, now)
         local sent = owner.sent
         if #sent == 256 then table.remove(sent, 1) end
         sent[#sent+1] = {sequence = item.sequence, time = now, kind = item.kind,
-            decision = item.decision, udp = owner.udp}
+            decision = item.decision, udp = owner.udp, stop_reconcile = item.stop_reconcile}
         if item.kind == "move" then movement.sent(owner, sent[#sent]) end
     end
     return true
@@ -112,6 +170,7 @@ end
 
 function protocol.send_intent(ctx, owner, intent, meta)
     local stall_stop = meta and meta.stall_stop or nil
+    local stop_reconcile = meta and meta.stop_reconcile or nil
     local moving = intent.move or intent.move_to_pos
     local gameplay = not stall_stop and (moving ~= nil or intent.action ~= nil)
     if intent.ping then intent.ping.client_rtt_us = owner.rtt_us end
@@ -135,7 +194,7 @@ function protocol.send_intent(ctx, owner, intent, meta)
         local accepted = protocol.deliver_encoded_packet(owner, data, now, {
             repair = r, intent = intent, created = now,
             sequence = sequence, join = intent.join ~= nil, gameplay = gameplay,
-            stall_stop = stall_stop,
+            stall_stop = stall_stop, stop_reconcile = stop_reconcile,
             ping = intent.ping ~= nil, timestamp = math.floor(now * 1000),
             revision = gameplay and owner.revision, decision = gameplay and moving and owner.decision or nil,
             kind = moving and "move" or intent.action and "action",

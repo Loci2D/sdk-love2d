@@ -6,6 +6,17 @@ local protocol = require(prefix .. "network.protocol")
 local simulator = require(prefix .. "network.simulator")
 local observe = require(prefix .. "telemetry.observe")
 local transport = {}
+local STOP_RECONCILE_META = { stop_reconcile = true }
+
+local function has_pending_stop_reconcile(owner, d)
+    local q = owner.outbound
+    if not q then return false end
+    for i = 1, #q do
+        local item = q[i]
+        if item.stop_reconcile and item.decision == d then return true end
+    end
+    return false
+end
 
 function transport.create_udp(host, port)
     local udp = socket.udp()
@@ -126,6 +137,21 @@ function transport.keepalive(ctx, now, is_incapacitated)
                 ctx._last_move_sent_time = now
                 if ctx._send_move_packet then
                     ctx._send_move_packet(0, 0)
+                end
+            end
+        elseif ctx._active then
+            local owner = ctx._active
+            local d = owner.decision
+            if d and protocol.can_reconcile_stop(ctx, owner, d, is_incapacitated)
+                and not has_pending_stop_reconcile(owner, d) then
+                local cooldown = protocol.stop_reconcile_cooldown(ctx, owner)
+                local last_send = d.last_time or ctx._last_stop_send_time or d.started or 0
+                if cooldown and (now - last_send) >= cooldown then
+                    ctx._last_stop_send_time = now
+                    ctx._last_move_sent_time = now
+                    if ctx._send_move_packet then
+                        ctx._send_move_packet(STOP_RECONCILE_META)
+                    end
                 end
             end
         end
